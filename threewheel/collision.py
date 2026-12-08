@@ -10,6 +10,7 @@ from pathlib import Path
 import json
 import math
 import struct
+import sys
 
 import numpy as np
 from shapely import polygons, union_all
@@ -17,7 +18,7 @@ from shapely.affinity import affine_transform
 from shapely.geometry import LineString, Point, Polygon, box
 from shapely.ops import nearest_points
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(sys._MEIPASS)/'threewheel' if getattr(sys,'frozen',False) else Path(__file__).resolve().parent
 CONTACT_TOLERANCE_M = 1e-6
 AREA_TOLERANCE_M2 = 1e-14
 

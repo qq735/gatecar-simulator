@@ -1,0 +1,14 @@
+<!doctype html><meta charset="utf-8">
+<style>body{font:16px sans-serif;padding:16px}canvas{max-width:100%;border:1px solid #aaa}button{padding:8px}input{width:95%}</style>
+<h1>波形与日志回放</h1><button id="load">读取当前日志</button><button id="export">导出 CSV</button>
+<p id="status"></p><canvas width="800" height="240" id="chart"></canvas>
+<label>回放位置<input id="cursor" type="range" min="0" max="0" value="0"></label><pre id="row"></pre>
+<script>
+const pending=new Map();let rows=[];
+function command(id){return new Promise((resolve,reject)=>{const requestId=crypto.randomUUID();pending.set(requestId,{resolve,reject});parent.postMessage({type:'gatecar:command',id:'analysis-kit/'+id,requestId},'*');setTimeout(()=>{if(pending.delete(requestId))reject(Error('请求超时'));},10000);});}
+window.addEventListener('message',e=>{if(e.source!==parent)return;const task=pending.get(e.data?.requestId);if(!task)return;pending.delete(e.data.requestId);e.data.error?task.reject(Error(e.data.error)):task.resolve(e.data.result);});
+function show(){const row=rows[Number(document.getElementById('cursor').value)];document.getElementById('row').textContent=row?JSON.stringify(row,null,2):'暂无日志';}
+document.getElementById('load').onclick=async()=>{try{rows=(await command('history')).rows;document.getElementById('cursor').max=Math.max(0,rows.length-1);const c=document.getElementById('chart'),ctx=c.getContext('2d');ctx.clearRect(0,0,c.width,c.height);for(const [key,color] of [['adc_l','#196b7c'],['adc_r','#a45b20']]){ctx.strokeStyle=color;ctx.beginPath();rows.forEach((row,i)=>{const x=i/Math.max(1,rows.length-1)*800,y=235-Math.min(4095,row[key])/4095*230;i?ctx.lineTo(x,y):ctx.moveTo(x,y);});ctx.stroke();}show();document.getElementById('status').textContent='共 '+rows.length+' 个采样';}catch(e){document.getElementById('status').textContent=e.message;}};
+document.getElementById('cursor').oninput=show;
+document.getElementById('export').onclick=async()=>{try{const {csv}=await command('export'),url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='gatecar-log.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch(e){document.getElementById('status').textContent=e.message;}};
+</script>

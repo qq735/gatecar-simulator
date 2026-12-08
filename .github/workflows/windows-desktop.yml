@@ -1,0 +1,26 @@
+name: Windows desktop
+on:
+  workflow_dispatch:
+  push:
+    tags: ['desktop-v*']
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build unified EXE
+        shell: pwsh
+        run: ./tools/build_desktop.ps1
+      - name: Verify both models
+        shell: pwsh
+        run: |
+          $process = Start-Process -FilePath ./dist/GateCar.exe -ArgumentList '--verify --verify-output build/desktop-verify.json' -Wait -PassThru -WindowStyle Hidden
+          if ($process.ExitCode -ne 0) { throw 'Verification failed' }
+          if (!(Get-Content build/desktop-verify.json | ConvertFrom-Json).ok) { throw 'Missing verification evidence' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GateCar-Windows
+          path: dist/GateCar.exe

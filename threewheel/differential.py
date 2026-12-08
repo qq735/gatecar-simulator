@@ -134,7 +134,7 @@ class Simulator:
 
     def sensors(self):
         c=self.config
-        return dict(dt_s=DT,time_s=self.tick*DT,frame_new=self.camera_frame_new,frame_id=self.camera_frame_id,
+        values=dict(dt_s=DT,time_s=self.tick*DT,frame_new=self.camera_frame_new,frame_id=self.camera_frame_id,
                     frame_time_s=self.camera_capture_time_s,
                     wheel_l_counts=self.vl*DT*c['counts_per_m'],wheel_r_counts=self.vr*DT*c['counts_per_m'],
                     wheel_l_m_s=self.vl,wheel_r_m_s=self.vr,
@@ -142,6 +142,8 @@ class Simulator:
                     camera_width=80,camera_height=60,camera_gray=self.camera.reshape(-1).tolist(),
                     line_valid=self.line_valid,line_error=self.line_error,
                     arm=self.tick==0,kill=False)
+        bridge=getattr(self,'plugin_bridge',None)
+        return bridge.sensor_filter(self,values) if bridge else values
 
     def workspace_command(self,pixels):
         c=self.config
@@ -161,6 +163,8 @@ class Simulator:
                     visual_error_deg=-math.degrees(math.atan(self.line_error*math.tan(math.radians(c['camera_hfov_deg']/2)))),line_valid=int(self.line_valid),gap_hint=0,
                     frame_new=int(new_frame),arm=int(self.tick==0),kill=0,differential=1,
                     frame_id=vision['frame_id'],frame_time_s=vision['capture_time_s'],camera_gray=pixels)
+        bridge=getattr(self,'plugin_bridge',None)
+        if bridge:inputs=bridge.sensor_filter(self,inputs)
         output=self.controller.step(inputs)
         if new_frame and output.get('vision'):
             debug=output['vision'].copy()
@@ -279,6 +283,8 @@ class Simulator:
         if not self.camera_queue or self.camera_queue[0][0]>self.tick:
             return None
         _,captured,frame,self.line_valid,self.line_error=self.camera_queue.popleft()
+        bridge=getattr(self,'plugin_bridge',None)
+        if bridge:frame,self.line_valid,self.line_error=bridge.camera_filter(self,frame,self.line_valid,self.line_error)
         self.camera_frame_new=True
         self.camera_frame_id+=1
         self.camera_capture_time_s=captured*DT
@@ -301,6 +307,8 @@ class Simulator:
                 elif c['mode']=='manual':out=dict(left_speed_m_s=c['manual_left_m_s'],right_speed_m_s=c['manual_right_m_s'],enabled=True,fan=0)
                 elif self.workspace_active:out=self.workspace_command(pixels)
                 else:out=self.controller.step(self.sensors())
+                bridge=getattr(self,'plugin_bridge',None)
+                if bridge:out=bridge.control_filter(self,out)
             except Exception as exc:
                 self.error=str(exc);self.vl=self.vr=0.;self.status='stopped'
                 if self.replay:

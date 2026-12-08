@@ -9,7 +9,7 @@ def main():
     env_python=ROOT/'.venv'/('Scripts/python.exe' if os.name=='nt' else 'bin/python')
     in_env=Path(sys.prefix).resolve()==(ROOT/'.venv').resolve()
     if env_python.is_file() and not in_env:return subprocess.call([str(env_python),str(ROOT/'start.py'),*sys.argv[1:]])
-    missing=[x for x in ['numpy','scipy','shapely'] if importlib.util.find_spec(x) is None]
+    missing=[x for x in ['numpy','scipy','shapely','serial'] if importlib.util.find_spec(x) is None]
     if missing:
         if not in_env:
             print('Creating .venv for simulator dependencies...',flush=True)
@@ -17,7 +17,9 @@ def main():
             subprocess.check_call([str(env_python),'-m','pip','install','-r',str(ROOT/'requirements.txt')])
             return subprocess.call([str(env_python),str(ROOT/'start.py'),*sys.argv[1:]])
         subprocess.check_call([sys.executable,'-m','pip','install','-r',str(ROOT/'requirements.txt')])
-    from server import main as serve
+    app_directory=str(ROOT/'threewheel')
+    if app_directory not in sys.path:sys.path.insert(0,app_directory)
+    from threewheel.server import main as serve
     serve()
     return 0
 if __name__=='__main__':

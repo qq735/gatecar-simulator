@@ -1,0 +1,13 @@
+{
+  "schema": "gatecar.plugin.v1",
+  "id": "demo-controller",
+  "name": "示例控制器",
+  "version": "0.1.0",
+  "entry": "demo_plugin.py",
+  "requires": {
+    "host": ">=1.0"
+  },
+  "provides": [
+    "controller"
+  ]
+}

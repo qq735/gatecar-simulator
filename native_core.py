@@ -3,6 +3,7 @@ from pathlib import Path
 import ctypes, hashlib, json, os, shutil, subprocess, sys, uuid
 
 ROOT = Path(__file__).resolve().parent
+from app_paths import BUILD_ROOT
 INPUT_FIELDS = ['adc_l','adc_r','wheel_l','wheel_r','gyro_z','visual_error','visual_element','frame_new','line_valid','gap_hint','arm','kill','finish_mark']
 OUTPUT_FIELDS = ['steer','left_pwm','right_pwm','fan_command','target_l','target_r','mag_error','mag_valid','enabled','element','gate','fault','finish_count','finished']
 
@@ -52,7 +53,7 @@ class NativeCore:
         if not compiler: raise RuntimeError('找不到C编译器。安装GCC/Clang并加入PATH，或先导入Python控制器。')
         src = ROOT/'control_src'; paths = [src/n for n in ['CarCore.c','CarProfiles.c','CarCore.h']]
         if not all(p.is_file() for p in paths): raise RuntimeError('control_src缺少CarCore.c、CarProfiles.c或CarCore.h')
-        build = ROOT/'build'; build.mkdir(exist_ok=True)
+        build = BUILD_ROOT; build.mkdir(parents=True,exist_ok=True)
         output = build/('reference_'+uuid.uuid4().hex+('.dll' if os.name=='nt' else '.dylib' if sys.platform=='darwin' else '.so'))
         cmd = shared_compile_command(compiler,[ROOT/'core_bridge.c',*paths[:2]],[src],output)
         cmd.insert(1,'-DCAR_HOST')

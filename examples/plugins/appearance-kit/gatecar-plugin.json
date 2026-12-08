@@ -1,0 +1,10 @@
+{
+  "schema": "gatecar.plugin.v1",
+  "id": "appearance-kit",
+  "name": "主题与快捷操作示例",
+  "version": "1.0.0",
+  "entry": "plugin.py",
+  "requires": {
+    "host": ">=1.1"
+  }
+}

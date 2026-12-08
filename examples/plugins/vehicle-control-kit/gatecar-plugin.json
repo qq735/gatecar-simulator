@@ -1,0 +1,10 @@
+{
+  "schema": "gatecar.plugin.v1",
+  "id": "vehicle-control-kit",
+  "name": "车辆与控制示例",
+  "version": "1.0.0",
+  "entry": "plugin.py",
+  "requires": {
+    "host": ">=1.1"
+  }
+}

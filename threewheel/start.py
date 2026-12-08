@@ -6,7 +6,7 @@ def main():
     for s in(sys.stdout,sys.stderr):
         if hasattr(s,'reconfigure'):s.reconfigure(encoding='utf-8')
     if sys.version_info<(3,10):raise SystemExit('请安装64位Python3.10或更新版本。')
-    missing=[p for p in('numpy','scipy','shapely')if importlib.util.find_spec(p)is None]
+    missing=[p for p in('numpy','scipy','shapely','serial')if importlib.util.find_spec(p)is None]
     if missing:
         env=ROOT/'.venv';exe=env/('Scripts/python.exe'if sys.platform=='win32'else'bin/python')
         if not exe.exists():venv.EnvBuilder(with_pip=True).create(env)

@@ -1,0 +1,56 @@
+:root {
+  color-scheme: light;
+  --ink: #183147;
+  --muted: #475f73;
+  --paper: #eff4f8;
+  --line: #d0dce5;
+  --accent: #13616a;
+  font: 16px/1.6 "Microsoft YaHei", system-ui, sans-serif;
+  color: var(--ink);
+  background: var(--paper);
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  padding: .85rem max(20px, calc((100vw - 1000px) / 2));
+  background: white;
+  border-bottom: 1px solid var(--line);
+}
+a { color: var(--accent); }
+a:focus-visible { outline: 3px solid #087c92; outline-offset: 4px; }
+.brand { color: var(--ink); font-family: "Segoe UI", sans-serif; font-weight: 750; text-decoration: none; }
+main { max-width: 1040px; margin: auto; padding: 36px 20px; }
+h1, h2, p { margin: 0; }
+h1 { font-size: clamp(1.8rem, 4vw, 2.6rem); line-height: 1.2; }
+.intro { margin: .6rem 0 1.5rem; color: var(--muted); }
+h2 { margin: 1.25rem 0 .45rem; font-size: 1.25rem; }
+.primary { display: inline-block; padding: .5rem .9rem; color: white; background: var(--accent); border-radius: 5px; text-decoration: none; }
+.primary:hover { background: #0c4c53; }
+code { overflow-wrap: anywhere; }
+@media (max-width: 600px) { main { padding-top: 25px; } }
+
+.assistant-panel { background: white; border: 1px solid var(--line); border-radius: 8px; padding: 20px; max-width: 640px; margin-bottom: 20px; }
+.assistant-panel h2 { margin-top: 0; }
+.assistant-panel label { display: block; font-weight: 650; margin: .8rem 0 .25rem; }
+.assistant-panel input, .assistant-panel select { display: block; width: 100%; max-width: 100%; padding: .42rem; border: 1px solid #99afbe; border-radius: 4px; font: inherit; }
+.assistant-panel button { padding: .4rem .7rem; font: inherit; margin-top: .55rem; cursor: pointer; color: var(--ink); }
+.assistant-panel button:disabled { cursor: default; opacity: .6; }
+.assistant-actions { display: flex; gap: .55rem; flex-wrap: wrap; }
+#assistantStatus { margin-top: .7rem; }
+.assistant-note { color: var(--muted); font-size: .9rem; }
+.plugin-market nav { display: flex; gap: .5rem; margin: 1rem 0; }
+.plugin-market button { padding: .45rem .7rem; font: inherit; cursor: pointer; }
+.plugin-market button[aria-pressed=true] { background: var(--accent); color: white; border-color: var(--accent); }
+.plugin-market article { padding: 1rem; margin-bottom: .6rem; background: white; border: 1px solid var(--line); border-radius: 8px; }
+.plugin-market article p, #installDetails { overflow-wrap: anywhere; white-space: pre-line; }
+.plugin-market select { max-width: 100%; font: inherit; margin: .4rem; }
+.plugin-market dialog { max-width: min(90vw, 48rem); border: 1px solid var(--line); border-radius: 8px; }
+.plugin-market dialog::backdrop { background: rgb(15 35 64 / 48%); }
+#sources li { overflow-wrap: anywhere; }
+
+.market-filters { display:flex; flex-wrap:wrap; align-items:center; gap:12px; margin:16px 0; }
+.market-filters input[type=search] { font:inherit; max-width:100%; padding:6px; }
