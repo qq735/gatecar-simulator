@@ -4,7 +4,7 @@
 
 车辆为两只独立后驱轮＋被动前全向轮，偏航由左右轮速度差产生。当前CAD配置轴距137 mm、轮距155 mm、后轮64 mm、前轮58 mm；另提供150 mm轴距的规则最小值配置。切换仿真配置不会修改CAD，137 mm仍低于当前规则150 mm下限。
 
-Windows安装64位Python3.10或更新版本后，双击 `Start.cmd`。也可运行：
+Windows安装64位Python3.10或更新版本后，双击 `python start.py`。也可运行：
 
 ```powershell
 python -m pip install -r requirements.txt

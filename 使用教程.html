@@ -22,7 +22,7 @@
 </code></pre>
 <p>文件夹中应该能看到：</p>
 <pre><code class="language-text">gatecar-simulator/
-  Start.cmd                 Windows启动入口
+  python start.py                 Windows启动入口
   start.py                  自动检查依赖并启动服务
   start.sh                  Linux/macOS启动入口
   requirements.txt          运行依赖
@@ -106,7 +106,7 @@ python start.py
 <h3>4.1 Windows双击启动</h3>
 <ol>
 <li>打开解压后的目录。</li>
-<li>双击<code>Start.cmd</code>。</li>
+<li>双击<code>python start.py</code>。</li>
 <li>如果缺少依赖，等待启动器创建<code>.venv</code>并下载依赖。第一次需要联网，完成后前端地图和车模均从本机载入。</li>
 <li>终端出现<code>SIMULATOR_READY http://127.0.0.1:8870</code>后，浏览器自动打开。</li>
 <li>页面显示蓝底白道和车模，表示启动成功。</li>

@@ -1,7 +1,7 @@
 <!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>三轮车仿真中文教程</title><style>body{max-width:950px;margin:40px auto;padding:0 24px;color:#243443;font:16px/1.8 "Microsoft YaHei",sans-serif}h1,h2,h3{color:#126c67}pre{white-space:pre-wrap;background:#eef3f5;padding:16px;border-radius:8px}table{border-collapse:collapse;width:100%}td,th{border:1px solid #cad4da;padding:8px}a{color:#127f77}</style><h1>三轮车房间赛道仿真使用教程</h1>
 <h2>1. 文件和启动</h2>
 <p>保持整个 <code>simulator</code> 文件夹结构，包括 <code>data/course.json</code>、Python文件、<code>index.html</code>、<code>app.js</code>和<code>style.css</code>。不要直接双击HTML开始仿真，界面需要本机Python服务。</p>
-<p>Windows安装64位Python3.10或更新版本，并勾选Add Python to PATH。双击 <code>Start.cmd</code>。首次缺少numpy、scipy或shapely时，启动器会创建本目录的<code>.venv</code>，通过pip下载依赖；这一步需要联网。依赖齐全后，前端和地图均在本机运行，不依赖CDN。</p>
+<p>Windows安装64位Python3.10或更新版本，并勾选Add Python to PATH。双击 <code>python start.py</code>。首次缺少numpy、scipy或shapely时，启动器会创建本目录的<code>.venv</code>，通过pip下载依赖；这一步需要联网。依赖齐全后，前端和地图均在本机运行，不依赖CDN。</p>
 <p>浏览器通常自动打开 <code>http://127.0.0.1:8890</code>。若端口占用，服务会自动尝试8891～8899，以命令窗口打印的 <code>THREEWHEEL_SIMULATOR_READY</code> 地址为准。关闭命令窗口即停止服务，保留窗口可反复刷新页面。</p>
 <p>手动启动：</p>
 <pre><code class="language-powershell">cd &quot;本机解压目录\simulator&quot;
