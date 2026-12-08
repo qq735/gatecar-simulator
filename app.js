@@ -1,0 +1,143 @@
+import { ThreeView } from './view3d.js';
+import { showVision } from './vision.js';
+const $=id=>document.getElementById(id),canvas=$('map'),ctx=canvas.getContext('2d');
+let scene3d=null,viewMode='3d',simDebt=0,lastWall=performance.now(),networkRequests=0;
+let track=null,snapshot=null,running=false,busy=false,scale=100,offset=[20,20],drag=null,fitPending=true;
+const stateLabels={ready:'就绪',running:'运行中',completed:'完成一圈',stopped:'已停止',collision:'碰撞停止',timeout:'超时'};
+async function api(path,data){const r=await fetch(path,data===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});const j=await r.json();if(!r.ok)throw new Error(j.error||r.statusText);return j;}
+function error(message){$('error').hidden=!message;$('error').textContent=message||'';}
+let mutationPending=0,mutationQueue=Promise.resolve(),editorOpen;
+const calibrationDefaults={camera_height_m:.20,camera_pitch_deg:30,camera_hfov_deg:70,motor_tau_s:.14,motor_deadzone:0,camera_delay_ms:0};
+const calibrationKeys=Object.keys(calibrationDefaults);
+let calibrationSignature;
+const mutationControls=['run','pause','reset','step20','mode','profile','speed','noise','left','right','controllerFile','collisionScenario','collisionSpeed','startCollisionTest','applyCalibration','restoreCalibration',...calibrationKeys];
+function lockControls(locked){for(const id of mutationControls)$(id).disabled=locked;}
+function exclusive(action){
+ mutationPending++;running=false;simDebt=0;lockControls(true);$('run').textContent='请稍候…';
+ const task=mutationQueue.catch(()=>{}).then(async()=>{
+  running=false;simDebt=0;
+  while(busy)await new Promise(resolve=>setTimeout(resolve,10));
+  busy=true;
+  try{return await action();}finally{busy=false;}
+ });
+ mutationQueue=task.finally(()=>{mutationPending--;if(!mutationPending){lockControls(false);$('run').textContent=running?'运行中':'继续';}});
+ mutationQueue.catch(()=>{});
+ return task;
+}
+async function openCode(){
+ try{
+  await bootReady;
+  if(!editorOpen){
+   const {createWorkspace}=await import('./workspace.js');
+   editorOpen ||= createWorkspace(async()=>{const result=await api('/api/controller/workspace/template');return result.files;},runWorkspace);
+  }
+  await editorOpen();
+ }catch(e){$('editorStatus').textContent='编辑器无法加载：'+e.message;}
+}
+const workspaceTabs=[$('simulationTab'),$('codeTab')];
+function selectPanel(selected){
+ const reopening=$('simulationPanel').hidden;
+ for(const tab of workspaceTabs){const active=tab===selected;$(tab.getAttribute('aria-controls')).hidden=!active;tab.classList.toggle('is-active',active);tab.setAttribute('aria-selected',String(active));tab.tabIndex=active?0:-1;}
+ if(selected===$('codeTab'))void openCode();
+ else if(reopening)requestAnimationFrame(()=>{if(scene3d&&viewMode==='3d')scene3d.resize();fit();});
+}
+workspaceTabs.forEach((tab,index)=>{
+ tab.onclick=()=>selectPanel(tab);
+ tab.onkeydown=event=>{let next;if(event.key==='ArrowLeft')next=(index+workspaceTabs.length-1)%workspaceTabs.length;else if(event.key==='ArrowRight')next=(index+1)%workspaceTabs.length;else if(event.key==='Home')next=0;else if(event.key==='End')next=workspaceTabs.length-1;else return;event.preventDefault();workspaceTabs[next].focus();selectPanel(workspaceTabs[next]);};
+});
+async function runWorkspace(files){
+ return exclusive(async()=>{
+  const result=await api('/api/controller/workspace/run',{files,config:configuration()});
+  snapshot=result.state;error('');update();draw();
+  simDebt=0;lastWall=performance.now();running=true;
+  return result.diagnostics||'';
+ });
+}
+function configuration(){
+ const calibration={};
+ for(const key of calibrationKeys){const input=$(key),value=input.valueAsNumber;if(!Number.isFinite(value)||value<Number(input.min)||value>Number(input.max)){input.reportValidity();throw Error('请检查标定参数：'+input.parentElement.textContent.trim());}calibration[key]=value;}
+ return{mode:$('mode').value,profile:$('profile').value,speed_m_s:Number($('speed').value),manual_left_m_s:Number($('left').value),manual_right_m_s:Number($('right').value),camera_noise:Number($('noise').value),...calibration};
+}
+function syncCalibration(config){
+ const values=calibrationKeys.map(key=>Number(config[key]??calibrationDefaults[key]));
+ const signature=JSON.stringify(values);
+ if(signature===calibrationSignature)return;
+ calibrationKeys.forEach((key,index)=>{$(key).value=values[index];});
+ calibrationSignature=signature;
+ document.querySelector('.calibration').classList.remove('is-dirty');
+ $('calibrationState').textContent='当前：'+(values[0]*100).toFixed(1)+' cm · 俯角 '+values[1]+'° · 视场 '+values[2]+'° · 电机 '+values[3].toFixed(2)+' s · 死区 '+(values[4]*100).toFixed(0)+'% · 延迟 '+values[5]+' ms';
+}
+function updateCollisionReport(){
+ const collision=snapshot?.collision;
+ $('collisionReport').classList.toggle('has-collision',Boolean(collision));
+ $('showCollisionPoint').disabled=!Array.isArray(collision?.point_m);
+ if(!collision){$('collisionSummary').textContent=snapshot?.status==='running'?'运行中，尚未接触':'尚未发生碰撞';$('collisionDetails').textContent='接触后显示碰撞对象、部位、位置、时间和碰前速度。';return;}
+ const kind={brick:'砖障',obstacle:'砖障',wall:'墙面',boundary:'墙面'}[collision.kind]||collision.kind||'障碍';
+ const part={body:'车体',chassis:'底板',left_wheel:'左后轮',right_wheel:'右后轮',rear_left:'左后轮',rear_right:'右后轮',caster:'前轮',front_wheel:'前轮'}[collision.part]||collision.part||'未知部位';
+ $('collisionSummary').textContent='已碰撞并停止 · '+kind+(collision.id?' '+collision.id:'')+' · '+part;
+ const point=collision.point_m,position=Array.isArray(point)&&point.every(Number.isFinite)?'X '+point[0].toFixed(3)+' / Y '+point[1].toFixed(3)+' m':'位置未提供';
+ const time=Number.isFinite(collision.time_s)?collision.time_s.toFixed(3)+' s':'—';
+ const speed=Number.isFinite(collision.speed_m_s)?Math.abs(collision.speed_m_s).toFixed(2)+' m/s':'—';
+ $('collisionDetails').textContent=position+' · 时间 '+time+' · 碰前速度 '+speed;
+ $('collisionTestState').textContent='已记录碰撞；可查看接触点或换一个场景重新测试。';
+}
+async function step20(){
+ if(!snapshot||mutationPending)return;
+ try{await exclusive(async()=>{snapshot=await api('/api/step',{ticks:4});update();draw();$('collisionTestState').textContent=snapshot.collision?'已记录碰撞。':'已暂停并推进 20 ms，可继续单步。';});}catch(e){error(e.message);}
+}
+async function collisionTest(){
+ if(mutationPending)return;
+ const input=$('collisionSpeed'),speed=input.valueAsNumber;
+ if(!Number.isFinite(speed)||speed<.15||speed>4){input.reportValidity();return;}
+ try{await exclusive(async()=>{
+  snapshot=await api('/api/collision-test',{scenario:$('collisionScenario').value,speed_m_s:speed});
+  if(Number.isFinite(snapshot.config?.speed_m_s)){$('speed').value=snapshot.config.speed_m_s;$('speedOut').textContent=snapshot.config.speed_m_s.toFixed(2)+' m/s';}
+  error('');update();selectPanel($('simulationTab'));draw();
+  simDebt=0;lastWall=performance.now();running=!['completed','collision','stopped','timeout'].includes(snapshot.status);
+  $('collisionTestState').textContent=running?'测试已布置，正在接近障碍；可暂停或单步。':'测试已停止，请查看碰撞报告。';
+ });}catch(e){error(e.message);$('collisionTestState').textContent='测试启动失败：'+e.message;}
+}
+$('step20').onclick=step20;
+$('startCollisionTest').onclick=collisionTest;
+$('showCollisionPoint').onclick=()=>{
+ const point=snapshot?.collision?.point_m;if(!Array.isArray(point))return;
+ selectPanel($('simulationTab'));$('follow').checked=false;selectView('2d');
+ scale=Math.max(scale,Math.min(canvas.width,canvas.height)/1.2);
+ offset=[canvas.width/2-point[0]*scale,canvas.height/2+point[1]*scale];draw();
+};
+for(const key of calibrationKeys)$(key).oninput=()=>{document.querySelector('.calibration').classList.add('is-dirty');$('calibrationState').textContent='参数有修改，点击“应用标定并复位”后生效。';};
+$('applyCalibration').onclick=()=>{calibrationSignature=undefined;void reset();};
+$('restoreCalibration').onclick=()=>{for(const key of calibrationKeys)$(key).value=calibrationDefaults[key];calibrationSignature=undefined;void reset();};
+async function reset(){try{await exclusive(async()=>{snapshot=await api('/api/reset',configuration());lastWall=performance.now();error('');update();draw();});}catch(e){error(e.message);}}
+function update(){if(!snapshot)return;const s=snapshot.state,c=snapshot.config;syncCalibration(c);updateCollisionReport();$('mode').value=c.mode;$('profile').value=c.profile;$('status').textContent=stateLabels[snapshot.status]||snapshot.status;$('modeBadge').textContent=snapshot.mode_label;$('time').textContent=s.time_s.toFixed(2)+' s';$('wheels').textContent=s.left_m_s.toFixed(2)+' / '+s.right_m_s.toFixed(2)+' m/s';$('motion').textContent=s.speed_m_s.toFixed(2)+' m/s / '+s.yawrate_deg_s.toFixed(1)+'°/s';$('progress').textContent=snapshot.progress_m.toFixed(2)+' / '+snapshot.route_length_m.toFixed(2)+' m';$('manualBox').hidden=c.mode!=='manual';$('modeNote').textContent=c.mode==='demo'?'演示读取已知路线，便于观察地图，不代表用户算法过关。':c.mode==='manual'?'左右轮可独立正转、反转；轮差直接决定偏航。':'控制器接收传感器并输出左右轮速度，不接收真实路线。';if(snapshot.user_controller)$('controllerInfo').textContent=(snapshot.user_controller.filename||snapshot.user_controller.name||'工作区')+' · SHA256 '+(snapshot.user_controller.sha256||'').slice(0,16);error(snapshot.error);$('contactWarning').textContent=snapshot.demonstration_warning+(snapshot.obstacle_contacts?.length?' 已记录砖障包络重合'+snapshot.obstacle_contacts.length+'次。':'');const a=$('camera').getContext('2d'),im=a.createImageData(80,60);snapshot.camera_gray.forEach((v,i)=>{im.data[i*4]=v;im.data[i*4+1]=v;im.data[i*4+2]=v;im.data[i*4+3]=255});a.putImageData(im,0,0);showVision(snapshot.vision);window.__threewheelTest={ready:true,state:snapshot,track,get3d:()=>scene3d?.diagnostics?.()||({ready:!!scene3d,viewMode,modelLoaded:scene3d?.modelLoaded||false}),setView:mode=>selectView(mode),getTiming:()=>({running,simDebt,networkRequests}),reset:async v=>exclusive(async()=>{snapshot=await api('/api/reset',v);update();draw();return snapshot;}),step:async ticks=>exclusive(async()=>{snapshot=await api('/api/step',{ticks});update();draw();return snapshot;})};}
+function toScreen(p){return[offset[0]+p[0]*scale,offset[1]-p[1]*scale]}
+function path(points,close=true){if(!points.length)return;let q=toScreen(points[0]);ctx.moveTo(...q);for(const p of points.slice(1)){q=toScreen(p);ctx.lineTo(...q)}if(close)ctx.closePath()}
+function fit(){if(!track)return;if(scene3d&&viewMode==='3d')scene3d.fit();const ps=track.room.vertices,xs=ps.map(p=>p[0]),ys=ps.map(p=>p[1]);const lo=[Math.min(...xs),Math.min(...ys)],hi=[Math.max(...xs),Math.max(...ys)];scale=Math.min((canvas.width-90)/(hi[0]-lo[0]),(canvas.height-90)/(hi[1]-lo[1]));offset=[(canvas.width-(hi[0]-lo[0])*scale)/2-lo[0]*scale,(canvas.height+(hi[1]-lo[1])*scale)/2+lo[1]*scale];draw();}
+function bodyPolygon(cx,cy,heading,local){const cs=Math.cos(heading),sn=Math.sin(heading);return local.map(([x,y])=>[cx+x*cs-y*sn,cy+x*sn+y*cs])}
+function vehicle(){if(!snapshot)return;const s=snapshot.state,c=snapshot.config;const heading=s.yaw_deg*Math.PI/180,x=s.x_m,y=s.y_m,L=c.wheelbase_m,T=c.track_width_m;ctx.beginPath();path(bodyPolygon(x,y,heading,[[-.018,-.059],[L-.007,-.059],[L+.025,0],[L-.007,.059],[-.018,.059]]));ctx.fillStyle='#ff8c42';ctx.fill();ctx.lineWidth=1.5;ctx.strokeStyle='#533617';ctx.stroke();for(const ly of[-T/2,T/2]){ctx.beginPath();path(bodyPolygon(x,y,heading,[[-.032,ly-.0135],[.032,ly-.0135],[.032,ly+.0135],[-.032,ly+.0135]]));ctx.fillStyle='#112534';ctx.fill();}ctx.beginPath();path(bodyPolygon(x,y,heading,[[L-.029,-.014],[L+.029,-.014],[L+.029,.014],[L-.029,.014]]));ctx.fillStyle='#b93129';ctx.fill();ctx.strokeStyle='#f6e0c6';ctx.lineWidth=1;ctx.stroke();for(const ly of[-.032,.032]){const p=toScreen(bodyPolygon(x,y,heading,[[.073,ly]])[0]);ctx.beginPath();ctx.arc(p[0],p[1],.025*scale,0,Math.PI*2);ctx.fillStyle='#cf6434';ctx.fill();ctx.strokeStyle='#5f3c20';ctx.stroke();}const tip=toScreen(bodyPolygon(x,y,heading,[[L+.042,0]])[0]),base=toScreen([x,y]);ctx.strokeStyle='#fff';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(...base);ctx.lineTo(...tip);ctx.stroke();}
+function drawCollisionMarker(){
+ const point=snapshot?.collision?.point_m;
+ if(!Array.isArray(point)||point.length<2||!point.every(Number.isFinite))return;
+ const p=toScreen(point),d=Math.min(devicePixelRatio,2),radius=9*d;
+ ctx.save();ctx.strokeStyle='#ffffff';ctx.fillStyle='#e34e43';ctx.lineWidth=2*d;ctx.beginPath();ctx.arc(p[0],p[1],radius,0,Math.PI*2);ctx.fill();ctx.stroke();
+ ctx.strokeStyle='#fff';ctx.lineWidth=2*d;ctx.beginPath();ctx.moveTo(p[0]-5*d,p[1]);ctx.lineTo(p[0]+5*d,p[1]);ctx.moveTo(p[0],p[1]-5*d);ctx.lineTo(p[0],p[1]+5*d);ctx.stroke();
+ ctx.font='bold '+12*d+'px Microsoft YaHei';ctx.textAlign='left';ctx.lineWidth=4*d;ctx.strokeStyle='#fff';ctx.strokeText('碰撞点',p[0]+13*d,p[1]-12*d);ctx.fillStyle='#b82f25';ctx.fillText('碰撞点',p[0]+13*d,p[1]-12*d);ctx.restore();
+}
+function draw(){if(scene3d){scene3d.setSnapshot(snapshot);scene3d.setRouteVisible($('showRoute').checked);}if(viewMode==='3d')return;ctx.clearRect(0,0,canvas.width,canvas.height);if(!track)return;if($('follow').checked&&snapshot){offset=[canvas.width/2-snapshot.state.x_m*scale,canvas.height/2+snapshot.state.y_m*scale];}ctx.beginPath();path(track.room.vertices);ctx.fillStyle=track.background_color||'#374373';ctx.fill();ctx.lineWidth=2;ctx.strokeStyle='#293846';ctx.stroke();for(const poly of track.road.polygons){ctx.beginPath();path(poly.exterior);for(const h of poly.holes)path(h);ctx.fillStyle=track.road_color||'#ffffff';ctx.fill('evenodd');}if($('showRoute').checked){ctx.save();ctx.setLineDash([6,5]);ctx.beginPath();path(track.route.points,false);ctx.lineWidth=1.5;ctx.strokeStyle='#ee7b62';ctx.stroke();ctx.restore();}for(const f of track.features||[]){const p=toScreen(f.centre||[0,0]);if(['obstacle','brick'].includes(f.kind)){ctx.save();ctx.translate(...p);ctx.rotate(-(f.heading_rad||0));ctx.fillStyle='#b97849';ctx.fillRect(-Number(f.length_m||.24)*scale/2,-Number(f.width_m||.115)*scale/2,Number(f.length_m||.24)*scale,Number(f.width_m||.115)*scale);ctx.restore();}else if(['gate','gap','break','ramp'].includes(f.kind)){ctx.save();ctx.translate(...p);ctx.rotate(-(f.heading_rad||0));ctx.strokeStyle=f.kind==='ramp'?'#63bec7':'#ffbd6a';ctx.lineWidth=2;ctx.strokeRect(-Number(f.length_m||.1)*scale/2,-Number(f.width_m||.45)*scale/2,Number(f.length_m||.1)*scale,Number(f.width_m||.45)*scale);ctx.restore();}else if(f.kind==='zebra'){const h=f.heading_rad||0,count=f.count||5,bar=f.strip_width_m||.025,gap=f.gap_m||.025,lateral=f.strip_length_m||.1;for(let i=0;i<count;i++){const u=(i-(count-1)/2)*(bar+gap);ctx.beginPath();path(bodyPolygon(f.centre[0],f.centre[1],h,[[u-bar/2,-lateral/2],[u+bar/2,-lateral/2],[u+bar/2,lateral/2],[u-bar/2,lateral/2]]));ctx.fillStyle='#111111';ctx.fill();}}else if(f.kind==='cone'){ctx.beginPath();ctx.moveTo(p[0],p[1]-7);ctx.lineTo(p[0]+6,p[1]+5);ctx.lineTo(p[0]-6,p[1]+5);ctx.closePath();ctx.fillStyle='#2e6caa';ctx.fill();ctx.strokeStyle='#d1e2fa';ctx.lineWidth=1;ctx.stroke();}else if(f.kind==='portal'){ctx.save();ctx.translate(...p);ctx.rotate(-(f.heading_rad||0));ctx.setLineDash([3,3]);ctx.strokeStyle='#ffc978';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(0,-.225*scale);ctx.lineTo(0,.225*scale);ctx.stroke();ctx.restore();}if(f.label||f.id){ctx.font='11px Microsoft YaHei';ctx.textAlign='center';ctx.fillStyle='#203344';ctx.strokeStyle='#ffffff';ctx.lineWidth=3;const label=f.label||f.id;ctx.strokeText(label,p[0],p[1]-12);ctx.fillText(label,p[0],p[1]-12);}}if(snapshot?.trace?.length){ctx.beginPath();path(snapshot.trace,false);ctx.strokeStyle='#f4d450';ctx.lineWidth=2;ctx.stroke();}vehicle();const p=toScreen(track.start?[track.start.x_m,track.start.y_m]:track.route.points[0]);ctx.fillStyle='#1dcaa5';ctx.beginPath();ctx.arc(p[0],p[1],4,0,Math.PI*2);ctx.fill();drawCollisionMarker();}
+$('run').onclick=()=>{if(!snapshot||mutationPending)return;running=!running;simDebt=0;lastWall=performance.now();$('run').textContent=running?'运行中':'继续';};$('pause').onclick=()=>{running=false;simDebt=0;$('run').textContent='继续';};$('reset').onclick=reset;$('fit').onclick=fit;$('showRoute').onchange=draw;$('follow').onchange=()=>{if(scene3d){const mode=$('follow').checked?'follow':'orbit';$('cameraView').value=mode;scene3d.setCameraMode(mode);} $('follow').checked?draw():fit()};$('showCamera').onchange=()=>{$('camera').hidden=!$('showCamera').checked};$('speed').oninput=()=>{$('speedOut').textContent=Number($('speed').value).toFixed(2)+' m/s'};$('noise').oninput=()=>{$('noiseOut').textContent=$('noise').value};for(const id of['mode','profile','speed','noise','left','right'])$(id).onchange=reset;$('csv').onclick=()=>window.location='/api/log.csv';
+$('controllerFile').onchange=async()=>{const input=$('controllerFile'),f=input.files[0];if(!f)return;try{await exclusive(async()=>{const bytes=new Uint8Array(await f.arrayBuffer());let binary='';for(const b of bytes)binary+=String.fromCharCode(b);snapshot=await api('/api/import',{filename:f.name,base64:btoa(binary)});$('mode').value='user_code';update();draw();});}catch(e){error(e.message);}finally{input.value='';}};
+canvas.onpointerdown=e=>{drag={x:e.clientX,y:e.clientY,offset:[...offset]};canvas.setPointerCapture(e.pointerId);$('follow').checked=false};canvas.onpointermove=e=>{if(drag){const r=canvas.getBoundingClientRect(),sx=canvas.width/r.width,sy=canvas.height/r.height;offset=[drag.offset[0]+(e.clientX-drag.x)*sx,drag.offset[1]+(e.clientY-drag.y)*sy];draw()}};canvas.onpointerup=()=>drag=null;canvas.onwheel=e=>{e.preventDefault();const r=canvas.getBoundingClientRect(),px=(e.clientX-r.left)*canvas.width/r.width,py=(e.clientY-r.top)*canvas.height/r.height;const factor=Math.exp(-e.deltaY*.001);offset=[px+(offset[0]-px)*factor,py+(offset[1]-py)*factor];scale*=factor;draw()};
+new ResizeObserver(()=>{const r=canvas.parentElement.getBoundingClientRect(),d=Math.min(devicePixelRatio,2);canvas.width=Math.round(r.width*d);canvas.height=Math.round(r.height*d);fit()}).observe(canvas.parentElement);
+function loop(now){
+ const wallDt=Math.min(.15,Math.max(0,(now-lastWall)/1000));lastWall=now;
+ if(running)simDebt=Math.min(.6,simDebt+wallDt);
+ if(running&&!busy&&!mutationPending&&simDebt>=.035){
+   const ticks=Math.min(40,Math.floor(simDebt/.005));simDebt-=ticks*.005;busy=true;networkRequests++;
+   api('/api/step',{ticks}).then(s=>{snapshot=s;update();draw();if(['completed','collision','stopped','timeout'].includes(snapshot.status)){running=false;simDebt=0;$('run').textContent='重置后开始';}}).catch(e=>{error(e.message);running=false;simDebt=0;}).finally(()=>busy=false);
+ }
+ requestAnimationFrame(loop);
+}
+const bootReady=Promise.all([api('/api/track'),api('/api/state')]).then(([t,s])=>{track=t;snapshot=s;$('mapTitle').textContent=t.title+' · '+t.length_m.toFixed(2)+' m';try{scene3d=new ThreeView($('scene3d'));scene3d.setTrack(t);scene3d.setSnapshot(s);scene3d.setCameraMode('orbit');selectView('3d');}catch(e){$('renderNotice').hidden=false;$('renderNotice').textContent='3D未能启动，已切换2D：'+e.message;selectView('2d');}update();fit();lastWall=performance.now();requestAnimationFrame(loop)}).catch(e=>error(e.message));
+
+function selectView(mode){viewMode=mode;$('map').hidden=mode!=='2d';$('scene3d').hidden=mode!=='3d';$('cameraView').disabled=mode!=='3d';$('view3dButton').classList.toggle('is-active',mode==='3d');$('view2dButton').classList.toggle('is-active',mode==='2d');if(scene3d&&mode==='3d'){scene3d.resize();scene3d.setCameraMode($('cameraView').value);}fit();}
+$('view3dButton').onclick=()=>selectView('3d');$('view2dButton').onclick=()=>selectView('2d');$('cameraView').onchange=()=>{if(scene3d){scene3d.setCameraMode($('cameraView').value);$('follow').checked=$('cameraView').value==='follow';}};

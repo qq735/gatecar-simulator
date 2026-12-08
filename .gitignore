@@ -1,0 +1,15 @@
+__pycache__/
+*.py[cod]
+.venv/
+.venv*/
+.env
+.env.*
+/build/
+/qa/
+*.log
+/server_status.json
+/*_report.json
+/*_manifest.json
+/*_trace.csv
+/demo_test.csv
+/assets/*_manifest.json

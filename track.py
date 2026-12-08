@@ -1,0 +1,144 @@
+"""Load the same metre-coordinate geometry used for the manufacturing artwork."""
+from pathlib import Path
+import hashlib,json,math
+import numpy as np
+from scipy.spatial import cKDTree
+from shapely import contains_xy
+from shapely.geometry import LineString,Polygon,Point
+from shapely.ops import unary_union
+
+
+class Track:
+    def __init__(self,path):
+        self.path=Path(path)
+        raw=self.path.read_bytes();self.source_map_sha256=hashlib.sha256(raw).hexdigest()
+        self.data=json.loads(raw.decode('utf-8-sig'))
+        d=self.data
+        if d.get('units','m') not in ('m','metre','meter'):
+            raise ValueError('仿真地图必须使用米单位；不能把毫米坐标直接导入。')
+        self.width=float(d.get('road_width_m',d.get('road_width',.45)))
+        route=d.get('route',{})
+        points=route.get('points',[]) if isinstance(route,dict) else route
+        if not points:points=d.get('points',[])
+        if not points:
+            points=[]
+            for p in d.get('primitives',[]):
+                if p['kind']=='line':
+                    a,b=np.asarray(p['a']),np.asarray(p['b'])
+                    ps=np.linspace(a,b,max(2,math.ceil(np.linalg.norm(b-a)/.012)+1))
+                else:
+                    a,b=map(math.radians,[p['start_deg'],p['end_deg']])
+                    t=np.linspace(a,b,max(3,math.ceil(abs(b-a)*p['radius']/.012)+1))
+                    ps=np.asarray(p['centre'])+p['radius']*np.c_[np.cos(t),np.sin(t)]
+                for xy in ps:
+                    if not points or np.linalg.norm(np.asarray(points[-1])-xy)>1e-7:points.append(list(map(float,xy)))
+        self.points=np.asarray(points,dtype=float)
+        if self.points.ndim!=2 or self.points.shape[1]!=2 or len(self.points)<3 or not np.isfinite(self.points).all():
+            raise ValueError('地图缺少有效route.points。')
+        self.closed=bool(route.get('closed',True)) if isinstance(route,dict) else True
+        if self.closed and np.linalg.norm(self.points[-1]-self.points[0])>1e-7:
+            self.points=np.vstack([self.points,self.points[0]])
+        self.ds=np.linalg.norm(np.diff(self.points,axis=0),axis=1)
+        self.s=np.r_[0.,np.cumsum(self.ds)];self.length=float(self.s[-1])
+        if self.length<1:raise ValueError('赛道长度异常。')
+        self.tree=cKDTree(self.points)
+        room=d.get('room',{})
+        self.room_vertices=room.get('vertices',[]) if isinstance(room,dict) else room
+        if not self.room_vertices:
+            lo=self.points.min(axis=0)-.5;hi=self.points.max(axis=0)+.5
+            self.room_vertices=[[lo[0],lo[1]],[hi[0],lo[1]],[hi[0],hi[1]],[lo[0],hi[1]]]
+        self.room=Polygon(self.room_vertices)
+        self.features=d.get('features',[])
+        polygons=d.get('road',{}).get('polygons',[])
+        if polygons:
+            self.road=unary_union([Polygon(p['exterior'],p.get('holes',[]))for p in polygons])
+        else:
+            self.road=LineString(self.points).buffer(self.width/2,quad_segs=32)
+            for f in self.features:
+                if f['kind'] in ('gap','break','interruption'):
+                    cx,cy=f['centre'];heading=float(f.get('heading_rad',0))
+                    length=float(f.get('length_m',.6));width=float(f.get('width_m',self.width+.04))
+                    t=np.array([math.cos(heading),math.sin(heading)]);n=np.array([-t[1],t[0]])
+                    poly=Polygon([np.array([cx,cy])+u*t+v*n for u,v in[(-length/2,-width/2),(length/2,-width/2),(length/2,width/2),(-length/2,width/2)]])
+                    self.road=self.road.difference(poly)
+        if self.road.is_empty or not self.road.is_valid:raise ValueError('白道多边形无效。')
+        self.road_polygons=[dict(exterior=list(p.exterior.coords),holes=[list(r.coords)for r in p.interiors])for p in([self.road]if self.road.geom_type=='Polygon'else self.road.geoms)]
+        start=d.get('start',{})
+        if isinstance(start,list):start=dict(x_m=start[0],y_m=start[1],yaw_deg=math.degrees(start[2] if len(start)>2 else 0))
+        tangent=self.points[1]-self.points[0]
+        self.start=dict(x_m=float(start.get('x_m',self.points[0,0])),y_m=float(start.get('y_m',self.points[0,1])),
+                        yaw_deg=float(start.get('yaw_deg',math.degrees(math.atan2(tangent[1],tangent[0])))))
+        launch=d.get('launch',{})
+        self.launch_points=np.asarray(launch.get('points',[]),dtype=float)
+        if len(self.launch_points)>=2:
+            self.launch_s=np.r_[0.,np.cumsum(np.linalg.norm(np.diff(self.launch_points,axis=0),axis=1))]
+            self.launch_length=float(self.launch_s[-1])
+        else:self.launch_length=0.
+
+    def pose(self,progress):
+        s=float(progress)%self.length if self.closed else min(self.length,max(0,float(progress)))
+        i=min(len(self.ds)-1,max(0,int(np.searchsorted(self.s,s,side='right'))-1))
+        vec=self.points[i+1]-self.points[i]
+        xy=self.points[i]+(s-self.s[i])/max(self.ds[i],1e-12)*vec
+        return xy,math.atan2(vec[1],vec[0])
+
+    def locate(self,xy,previous):
+        # Local route window disambiguates self-intersections without handing this
+        # scene-truth progress to an uploaded controller.
+        base=previous%self.length;lap=math.floor(previous/self.length)
+        forward=(self.s-base+self.length/2)%self.length-self.length/2
+        ids=np.flatnonzero((forward>=-.30)&(forward<=.65))
+        if not len(ids):_,idx=self.tree.query(xy);return float(self.s[idx]),int(idx)
+        j=int(np.argmin(np.linalg.norm(self.points[ids]-xy,axis=1)));idx=int(ids[j])
+        return previous+float(forward[idx]),idx
+
+    def camera(self,x,y,yaw,noise_std,rng,*,size=(80,60),height_m=.20,pitch_deg=30.,hfov_deg=70.):
+        # Flat-ground pinhole projection: optical configuration is adjustable
+        # in code and intentionally not advertised as a calibrated real camera.
+        w,h=size;f=w/(2*math.tan(math.radians(hfov_deg)/2));pitch=math.radians(pitch_deg);height=height_m
+        col,row=np.meshgrid(np.arange(w)+.5,np.arange(h)+.5)
+        u=(col-w/2)/f;v=(row-h/2)/f
+        if (w,h)!=(80,60):v*=w*60/(h*80)
+        dx=math.cos(pitch)-v*math.sin(pitch);dy=-u;dz=-math.sin(pitch)-v*math.cos(pitch)
+        scale=np.where(dz<-.015,-height/dz,np.nan)
+        lx=dx*scale+.06;ly=dy*scale
+        cs,sn=math.cos(yaw),math.sin(yaw)
+        wx=x+lx*cs-ly*sn;wy=y+lx*sn+ly*cs
+        good=np.isfinite(wx)&np.isfinite(wy)
+        road=np.zeros((h,w),dtype=bool);road[good]=contains_xy(self.road,wx[good],wy[good])
+        pixels=np.where(road,238.,26.)
+        for feature in self.features:
+            if feature.get('kind')!='zebra':continue
+            cx,cy=feature['centre'];heading=float(feature.get('heading_rad',0))
+            px,py=wx-cx,wy-cy
+            u=px*math.cos(heading)+py*math.sin(heading)
+            v=-px*math.sin(heading)+py*math.cos(heading)
+            count=int(feature.get('count',5));bar=float(feature.get('strip_width_m',.025));gap=float(feature.get('gap_m',.025))
+            lateral=float(feature.get('strip_length_m',.1))
+            stripe=np.zeros(pixels.shape,dtype=bool)
+            for i in range(count):stripe|=(abs(u-(i-(count-1)/2)*(bar+gap))<=bar/2)&(abs(v)<=lateral/2)
+            pixels=np.where(stripe&road,17.,pixels)
+        for feature in self.features:
+            if feature.get('kind')not in('brick','obstacle'):continue
+            cx,cy=feature['centre'];heading=float(feature.get('heading_rad',0))
+            px,py=wx-cx,wy-cy
+            u=px*math.cos(heading)+py*math.sin(heading)
+            v=-px*math.sin(heading)+py*math.cos(heading)
+            mask=(abs(u)<float(feature.get('length_m',.24))/2)&(abs(v)<float(feature.get('width_m',.115))/2)
+            pixels=np.where(mask,80.,pixels)
+        if noise_std:pixels+=rng.normal(0,noise_std,pixels.shape)
+        pixels=np.clip(pixels,0,255).astype(np.uint8)
+        r=40*h//60;ids=np.flatnonzero(pixels[r]>128)
+        valid=len(ids)*80>=3*w
+        error=(float(np.mean(ids))-(w-1)/2)/((w-1)/2) if valid else 0.
+        return pixels,valid,error
+
+    def payload(self):
+        return dict(title=self.data.get('title','三轮房间赛道'),units='m',room=dict(vertices=self.room_vertices),
+                    road_width_m=self.width,road=dict(polygons=self.road_polygons),route=dict(points=self.points.tolist(),closed=self.closed),
+                    features=self.features,start=self.start,length_m=self.length,
+                    launch=self.data.get('launch',{}),mission=self.data.get('mission',{}),
+                    background_color=self.data.get('background_color','#374373'),road_color=self.data.get('road_color','#FFFFFF'),
+                    colour=self.data.get('colour',{}),source_map=self.path.name,
+                    source_map_sha256=self.source_map_sha256,
+                    scope='route只用于理想演示；road.polygons是相机与定制白道共用几何。')
