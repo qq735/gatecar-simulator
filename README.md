@@ -1,49 +1,71 @@
 # GateCar Simulator
 
-![新版三轮车仿真：3D 房间赛道、相机画面与发车轨迹回放](docs/threewheel-preview.png)
+智能车软件在环仿真，统一支持三轮差速与舵机转向 / 电磁门两种车型，提供 3D 赛道、Python / C / C++ 控制代码接入、插件市场、实车调试和发车回放。
 
-## 统一 APP
+**当前正式版：[v1.2.1](https://github.com/qq735/gatecar-simulator/releases/tag/v1.2.1)** · [下载 Windows EXE](https://github.com/qq735/gatecar-simulator/releases/latest/download/GateCar.exe) · [下载跨平台源码包](https://github.com/qq735/gatecar-simulator/releases/latest/download/gatecar-simulator.zip) · [版本说明](docs/RELEASE_NOTES.md)
 
-`python start.py` 和 `GateCar.exe` 均进入同一个界面，在左侧切换“三轮版 · 差速驱动”和“原版 · 舵机转向 / 电磁门”。两者保留各自运动学、场地和控制逻辑，共用插件市场、C/C++ 工作区、实车调试及发车回放。
-
-- 源码启动：`python start.py`，默认端口 8890；依赖见根目录 `requirements.txt`。
-- Windows 桌面：双击 `GateCar.exe`。构建步骤、存储位置及插件兼容范围见 [统一 APP 与模块接入](docs/UNIFIED_APP.md)。
-- [参与开发](CONTRIBUTING.md)。历史原版接口和使用教程保留在下文；统一工作区使用现有 V2 SDK，原版 Python/C 导入使用现有 V1 SDK。
-
-## 原版模型和接口参考
-
-蓝底白道的智能车控制仿真台，包含30.331 m房间赛道、11处可切换电磁门、V11车模、双线圈磁信号和CSV日志。
-
-**可以导入自己的Python或C/C++控制代码。** 用户控制器读取传感器输入，在5 ms固定步长下输出车速、转向和负压指令。默认整圈演示使用理想路线，便于查看地图；测试代码时请选择“用户导入代码”。
-
-**第一次使用请读：[完整中文使用教程](docs/中文使用教程.md)。** 解压后也可直接双击根目录的`使用教程.html`，离线查看20章教程、操作截图、接口单位、Keil算法适配和报错排查。
+![三轮车仿真与发车回放：3D 房间赛道、相机画面和行驶轨迹](docs/threewheel-preview.png)
 
 ## 下载与启动
 
-在 [Releases](https://github.com/qq735/gatecar-simulator/releases) 下载ZIP并解压。也可点击仓库的 **Code → Download ZIP**。
+### Windows：直接运行 EXE
 
-### Windows
+1. 下载 [GateCar.exe](https://github.com/qq735/gatecar-simulator/releases/latest/download/GateCar.exe)，保存到可写目录后双击运行，无需另装 Python。
+2. 桌面窗口需要 **Microsoft Edge WebView2 Runtime**；若提示缺少该组件，请先安装后再启动。
+3. 在左侧“运行方式 → 车辆模型”中切换“三轮版 · 差速驱动”或“原版 · 舵机转向 / 电磁门”。
 
-1. 安装64位Python 3.10或更新版本，建议3.12，安装时勾选Add Python to PATH。
-2. 解压后运行 **`python start.py`**。
-3. 首次缺少依赖时，启动器会创建`.venv`并安装numpy、scipy、shapely，需要联网。后续运行使用本机依赖，前端不依赖在线CDN。
-4. 浏览器自动打开本地页面，通常为`http://127.0.0.1:8890`。端口占用时自动尝试后续端口，以终端打印地址为准。
+本版已移除 `Start.cmd` 和 `Start-threewheel.cmd`，Windows 桌面入口为 `GateCar.exe`。
 
-查看地图、理想路线演示和导入Python代码均不需要C编译器。**导入C/C++及使用内置参考C核心，需要GCC或Clang。** Windows可安装MSYS2，在UCRT64环境执行`pacman -S mingw-w64-ucrt-x86_64-gcc`，将其`ucrt64/bin`加入PATH。也可通过环境变量`CC`指定编译器可执行文件。
+### Linux / macOS：源码启动
 
-### Linux / macOS
+下载 [gatecar-simulator.zip](https://github.com/qq735/gatecar-simulator/releases/latest/download/gatecar-simulator.zip) 并解压，在项目目录执行以下命令。需要 64 位 Python 3.10 或更新版本，建议使用 3.12。
 
 ```sh
 python3 -m venv .venv
-# Linux/macOS:
 . .venv/bin/activate
 python -m pip install -r requirements.txt
 python start.py
 ```
 
-Linux的C/C++控制器需要gcc/g++，macOS需要Clang命令行工具。程序已提供相应编译路径，当前本机验证平台为Windows，其他平台由仓库CI覆盖后再确认结果。
+浏览器打开同一 APP，默认地址为 `http://127.0.0.1:8890`；端口占用时自动尝试后续端口，以终端打印地址为准。Linux / macOS 使用源码包，本版未提供这两个平台的原生桌面安装包。
 
-## 导入自己的代码
+Windows 也可用源码启动：安装 Python 时勾选 **Add Python to PATH**，解压源码包后执行 `python start.py`。首次缺少依赖时，启动器会创建 `.venv` 并联网安装根目录 `requirements.txt` 中的依赖；后续使用本机依赖，前端不依赖在线 CDN。
+
+### C/C++ 编译与文件校验
+
+查看演示和运行 Python 控制器无需 C 编译器。**运行 C/C++ 工作区或原版内置参考 C 核心，需要本机 GCC / Clang；EXE 未捆绑编译器。**
+
+- Windows：可安装 MSYS2，在 UCRT64 环境执行 `pacman -S mingw-w64-ucrt-x86_64-gcc`，将 `ucrt64/bin` 加入 PATH；也可通过环境变量 `CC` 指定编译器。
+- Linux：安装 GCC/G++。
+- macOS：安装 Xcode Command Line Tools，使用 Clang。
+
+发布页中的 `.sha256` 是附件的 SHA256 校验文件，用于核对下载内容是否完整，无需运行。Windows 可在 PowerShell 执行 `Get-FileHash .\GateCar.exe -Algorithm SHA256`，与 `GateCar.exe.sha256` 中的值比较；两者应一致。
+
+## 统一 APP
+
+`python start.py` 和 `GateCar.exe` 均进入同一个界面。两种车型保留各自运动学、场地和控制逻辑，共用插件市场、C/C++ 工作区、实车调试及发车回放。切换车型会暂停并复位仿真，保留已安装插件和编辑器草稿。
+
+| 功能 | 当前支持 |
+| --- | --- |
+| 车辆模型 | 三轮差速、原版舵机转向 / 电磁门 |
+| 控制代码 | 统一 C/C++ 工作区使用 V2 SDK；原版 Python/C 导入保留 V1 SDK，三轮 Python 接口保持原样 |
+| 插件 | 保留现有 V1 声明格式，支持 ZIP、GitHub 下载及本机目录安装 |
+| 场地插件 | 白道 track 插件可载入三轮车型；自定义 map/course/route 场地引擎尚未全部移植 |
+| 发车回放 | 相机画面、算法绘图与行驶轨迹沿同一时间轴查看 |
+
+构建步骤、数据存储位置和完整插件兼容范围见 [统一 APP 与模块接入](docs/UNIFIED_APP.md)。三轮车型说明见 [三轮版说明](threewheel/README.md)，参与修改见 [参与开发](CONTRIBUTING.md)。
+
+## 原版模型和接口参考
+
+以下控制器导入步骤、传感器接口和电磁门参数适用于原版模型；统一界面的 C/C++ 代码请使用工作区 V2 SDK。
+
+蓝底白道的智能车控制仿真台，包含 30.331 m 房间赛道、11 处可切换电磁门、V11 车模、双线圈磁信号和 CSV 日志。
+
+用户控制器读取传感器输入，在 5 ms 固定步长下输出车速、转向和负压指令。默认整圈演示使用理想路线，便于查看地图；测试代码时请选择用户代码模式。
+
+原版完整说明见 [中文使用教程](docs/中文使用教程.md)，也可打开根目录 `使用教程.html`，离线查看 20 章教程、操作截图、接口单位、Keil 算法适配和报错排查。
+
+### 导入自己的代码
 
 1. 在左侧“导入自己的控制代码”下载 **Python示例** 或 **C示例包**。
 2. 修改示例控制逻辑，保留接口函数。
@@ -72,7 +94,7 @@ C/C++入口是`gatecar_reset()`和`gatecar_step()`，结构体及声明见[sdk/g
 
 代码在下载者的电脑上执行。独立进程用于限制卡死、异常和C崩溃影响，不是安全沙箱；只导入自己编写或信任的代码。
 
-## 赛道和工况
+### 赛道和工况
 
 - 11处门位：直道、左右圆环、S弯、回头弯、原直道、正十字出口、Ω弯、坡道出口、路障接近段、斜十字接近段。
 - 可全部放门，也可选择单门并从门前1 m开始测试。
@@ -83,7 +105,7 @@ C/C++入口是`gatecar_reset()`和`gatecar_step()`，结构体及声明见[sdk/g
 
 房间总进深约4.987 m由用户手绘推算，右下短边暂按0.62 m对称。图纸不能代替现场尺寸复测。
 
-## 四种控制方式
+### 四种控制方式
 
 | 模式 | 输入与用途 |
 |---|---|
@@ -94,7 +116,7 @@ C/C++入口是`gatecar_reset()`和`gatecar_step()`，结构体及声明见[sdk/g
 
 用户接口不提供车辆真实X/Y、赛道进度、理想目标点或由场景标注的元素类别。用户可以使用80×60相机掩膜自行实现视觉处理，也可先用简化误差调试。
 
-## 仿真覆盖范围
+### 仿真覆盖范围
 
 车辆采用平面自行车模型，包含舵机和电机一阶延迟。磁场采用矩形线圈分段Biot–Savart计算，接收侧是线圈轴投影、增益、噪声、延迟和ADC包络模型。
 
@@ -104,19 +126,20 @@ C/C++入口是`gatecar_reset()`和`gatecar_step()`，结构体及声明见[sdk/g
 
 ## 测试和发布
 
+v1.2.1 的发布流程已通过 Windows、Ubuntu、macOS 上两种车型与插件的自动测试，并完成 Windows EXE 构建和验证。检查记录见 [发布工作流](https://github.com/qq735/gatecar-simulator/actions/runs/48108670553)；该结果不代表实车联调完成。
+
+以下命令供仓库开发者运行（需安装 `requirements.txt` 和 pytest）：
+
 ```sh
 python -m unittest discover -s tests -v
+python -m pytest tests/plugins -q
 python test_multigate.py
 ```
 
-第一条覆盖Python、C/C++、多文件ZIP、接口单位、异常/卡死、错误导入保留和HTTP会话隔离。第二条运行地图、11门、速度档位、固定步长和内置C故障回归。
+以上覆盖原版代码导入、异常与会话隔离、插件，以及地图、11 门、速度档位和固定步长回归。三轮车型测试在 `threewheel/` 中执行 `python -m unittest discover -v`。
 
-浏览器验证需先启动服务，然后安装`requirements-dev.txt`并执行`python browser_multigate_qa.py`。浏览器可通过环境变量`GATECAR_BROWSER`指定Edge/Chrome可执行文件。
+原版浏览器验证需先启动对应服务，然后安装 `requirements-dev.txt` 并执行 `python browser_multigate_qa.py`。浏览器可通过环境变量 `GATECAR_BROWSER` 指定 Edge/Chrome 可执行文件。
 
-```sh
-python tools/package_release.py
-```
+源码 ZIP 只含运行源码、SDK、示例、地图、GLB、前端库及说明，不含测试/发布工具、导入项目、日志、本机用户路径或编译库。Windows EXE 作为独立附件提供。仓库开发者可运行 `python tools/package_release.py` 生成源码包；桌面构建见 [统一 APP 与模块接入](docs/UNIFIED_APP.md)。
 
-发布ZIP只含运行源码、SDK、示例、地图、GLB、前端库及说明。`.venv`、`build`、导入项目、日志、绝对本机路径和编译库不进入发布包。
-
-来源和许可证见[NOTICE.md](NOTICE.md)。
+来源和许可证见 [NOTICE.md](NOTICE.md)。
