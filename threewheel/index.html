@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="zh-CN"><head><script type="importmap">{"imports":{"three":"/vendor/three.module.js"}}</script><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>三轮车 · 房间赛道仿真</title><link rel="stylesheet" href="style.css"></head>
+<body><header><div><h1>三轮车房间赛道</h1><p id="mapTitle">正在读取统一地图…</p></div><div class="badge">两后轮差速 + 前全向轮</div></header>
+<main><aside>
+<section><h2>运行方式</h2><label>模式<select id="mode"><option value="demo">理想路线演示</option><option value="manual">左右轮手动测试</option><option value="user_code">用户代码 · Python / C / C++</option></select></label><p id="modeNote">演示读取已知路线，便于观察地图，不代表用户算法过关。</p><div class="buttons"><button id="run" class="primary">开始</button><button id="pause">暂停</button><button id="step20" title="暂停运行并推进4个5ms步长">单步 20 ms</button><button id="reset">重置</button></div></section>
+<section class="collision-test"><h2>碰撞验证</h2><p class="hint">把车放在障碍前，直行至接触后停止；可用单步检查最后一段距离。</p><label>测试场景<select id="collisionScenario"><option value="brick">正面撞砖</option><option value="wall">正面撞墙</option><option value="brick_oblique">斜向撞砖</option></select></label><label>测试速度 / m/s<input id="collisionSpeed" type="number" min="0.15" max="4" step="0.05" value="0.8"></label><button id="startCollisionTest" class="primary">布置并开始碰撞测试</button><p id="collisionTestState" class="hint" role="status">选择场景后开始；测试会复位车辆位置。</p></section>
+<section><h2>车辆和速度</h2><label>轴距配置<select id="profile"><option value="cad137">当前CAD：137 mm</option><option value="rule150">规则最小值：150 mm</option></select></label><p class="hint">CAD137低于当前规则150 mm最小轴距；切换只改变仿真配置，不修改CAD。轮距155 mm，后轮64 mm，前轮58 mm。</p><label>速度上限 <output id="speedOut">4.00 m/s</output><input id="speed" type="range" min="0.15" max="4" step="0.05" value="4"></label><div id="manualBox" hidden><label>左轮 m/s<input id="left" type="number" min="-4" max="4" step="0.1" value="0.4"></label><label>右轮 m/s<input id="right" type="number" min="-4" max="4" step="0.1" value="0.4"></label></div></section>
+<section><h2>自己的控制代码</h2><p>在右侧“编辑代码”中编写 C/C++、编译并运行；也可继续导入 Python。输出左右轮速度，单位 m/s。</p><a href="example_controller.py" download>下载Python差速示例</a><label class="file">选择.py文件<input id="controllerFile" type="file" accept=".py"></label><p id="controllerInfo" class="hint">仅运行自己编写或信任的代码。独立进程防卡死，不是安全沙箱。</p></section>
+<section><h2>传感器</h2><label>相机噪声 <output id="noiseOut">0</output><input id="noise" type="range" min="0" max="35" step="1" value="0"></label><label class="checkbox"><input id="showCamera" type="checkbox" checked>显示80×60相机掩膜</label><canvas id="camera" width="80" height="60"></canvas><p class="hint">平面针孔投影，白道几何与定制图共用；相机安装位置、曝光和噪声未实车标定。</p></section>
+<section class="calibration"><h2>相机与电机标定</h2><p class="hint">填入实测参数后应用，车辆将复位。相机图和控制代码使用同一组参数。</p><div class="calibration-fields"><label>相机高度 / m<input id="camera_height_m" type="number" min="0.08" max="0.45" step="0.005" value="0.20"></label><label>向下俯角 / °<input id="camera_pitch_deg" type="number" min="10" max="65" step="1" value="30"></label><label>水平视场角 / °<input id="camera_hfov_deg" type="number" min="35" max="110" step="1" value="70"></label><label>电机响应时间 / s<input id="motor_tau_s" type="number" min="0.02" max="0.5" step="0.01" value="0.14"></label><label>电机死区 / 0–1<input id="motor_deadzone" type="number" min="0" max="0.30" step="0.01" value="0"></label><label>相机延迟 / ms<input id="camera_delay_ms" type="number" min="0" max="150" step="5" value="0"></label></div><div class="buttons"><button id="applyCalibration" class="primary">应用标定并复位</button><button id="restoreCalibration">恢复默认</button></div><p id="calibrationState" class="hint" role="status">默认：20 cm、30°、70°、0.14 s、无死区和延迟。</p></section>
+<section class="scope"><h2>适用范围</h2><p>固定步长5 ms；差速运动学和轮速一阶延迟。坡道、砖障和门位按地图展示，未模拟轮胎侧滑、接触冲击、负压、无线和电磁硬件。演示成绩不能当作实车速度。</p><button id="csv">导出CSV轨迹</button></section>
+</aside><article>
+<nav class="workspace-tabs" role="tablist" aria-label="仿真工作区">
+<button id="simulationTab" type="button" role="tab" aria-controls="simulationPanel" aria-selected="true" class="is-active">仿真</button>
+<button id="codeTab" type="button" role="tab" aria-controls="codePanel" aria-selected="false" tabindex="-1">编辑代码</button>
+<a href="/hardware.html" class="hardware-link">实车调试 ↗</a>
+</nav>
+<div id="simulationPanel" role="tabpanel" aria-labelledby="simulationTab">
+<div class="toolbar"><div><span id="status" class="status">就绪</span><span id="modeBadge">理想路线演示</span></div><div class="buttons compact"><button id="view3dButton" class="is-active">3D立体</button><button id="view2dButton">2D平面</button><select id="cameraView" aria-label="3D相机"><option value="orbit">透视旋转</option><option value="top">俯视</option><option value="follow">跟车</option></select><button id="fit">适配视图</button><label class="checkbox"><input id="follow" type="checkbox">跟随车辆</label><label class="checkbox"><input id="showRoute" type="checkbox">显示赛道中心线</label></div></div>
+<section id="collisionReport" class="collision-report" aria-label="碰撞报告"><div><h2>碰撞报告</h2><strong id="collisionSummary" role="status">尚未发生碰撞</strong><p id="collisionDetails">运行碰撞验证后，显示接触对象、部位、位置、时间和碰前速度。</p></div><button id="showCollisionPoint" disabled>在 2D 中查看碰撞点</button></section>
+<div class="viewport"><canvas id="map" hidden></canvas><div id="scene3d"></div><div id="renderNotice" hidden></div><div id="error" hidden></div><div class="legend"><i class="white"></i>白道 <i class="orange"></i>三轮车 <i class="yellow"></i>实际轨迹 <i class="red"></i>碰撞点</div></div>
+<div class="metrics"><div><small>仿真时间</small><strong id="time">0.00 s</strong></div><div><small>左 / 右轮速</small><strong id="wheels">0 / 0 m/s</strong></div><div><small>车速 / 偏航</small><strong id="motion">0 m/s / 0°/s</strong></div><div><small>路线进度（观察值）</small><strong id="progress">0 / 0 m</strong></div></div>
+<p class="footer" id="contactWarning">砖/坡未作完整动力学。演示使用已知地图规划绕砖；接触砖障或墙面后停止；红标显示碰撞位置。只验证接触几何，不验证实车碰撞载荷或越坡。</p>
+<p class="footer">3D：左键旋转、右键平移、滚轮缩放，可切换俯视/跟车；2D：拖动平移。用户代码仅接收相机、编码器、陀螺仪等传感器输入，不接收真实X/Y、路线进度和理想目标点。</p>
+</div>
+<div id="codePanel" role="tabpanel" aria-labelledby="codeTab" hidden>
+<div class="code-editor">
+<div class="editor-bar"><span id="editorFileName">C/C++ 工作区</span><a href="/templates/gatecar_api_v2.h" download>SDK 头文件</a><a href="/templates/gatecar_draw.h" download>绘图接口</a><a href="/workspace-api.md" target="_blank" rel="noopener">接口说明</a><button id="compileWorkspace" type="button" class="primary" disabled>编译并运行</button></div>
+<div class="editor-layout">
+<div class="editor-files"><div id="workspaceFiles" aria-label="源码文件"></div><input id="workspaceName" type="text" aria-label="源码文件名" placeholder="文件名，如 vision.c" maxlength="140"><div class="editor-file-actions"><button id="addFile" type="button">新建</button><button id="renameFile" type="button">重命名</button><button id="deleteFile" type="button">删除</button></div></div>
+<div id="sourceEditor"></div>
+</div>
+<div id="editorStatus" role="status">打开工作区后载入示例；草稿保存在当前浏览器。</div>
+<div id="compileLog" hidden><div class="compile-log-bar"><b>编译日志</b><span id="copyCompileStatus" role="status"></span><button id="copyCompileLog" type="button">复制日志</button></div><div id="compileOutput" aria-label="编译输出"></div></div>
+</div>
+<div class="code-vision"><h2>C 代码相机</h2><figure><figcaption>原始灰度图 · <span id="cameraSizeC">188 × 120</span></figcaption><canvas id="cameraRawC" width="188" height="120" aria-label="C 代码原始灰度图"></canvas></figure><figure><figcaption>算法处理结果</figcaption><canvas id="cameraResultC" width="188" height="120" aria-label="C 代码算法处理结果"></canvas></figure><p id="visionStateC" role="status">编译 C/C++ 后显示相机画面；运行后显示绘图结果。</p><p class="hint">编译成功后自动从起点运行。修改草稿后需再次编译；左侧可暂停或重置。</p></div>
+</div>
+</article></main><script type="module" src="app.js"></script></body></html>

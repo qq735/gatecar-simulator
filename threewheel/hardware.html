@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>实车调试 · 三轮车房间赛道</title>
+<link rel="stylesheet" href="/hardware.css">
+</head>
+<body>
+<header><div><h1>实车调试</h1><p>串口遥测与轮速对照</p></div><a href="/">返回仿真</a></header>
+<main>
+  <section class="connection">
+    <h2>连接实车</h2>
+    <div class="controls">
+      <label>串口<select id="port"></select></label>
+      <label>波特率<select id="baud"><option>57600</option><option selected>115200</option><option>230400</option><option>460800</option><option>921600</option></select></label>
+      <button id="scan">刷新串口</button><button id="connect" class="primary">连接</button><button id="disconnect">断开</button><button id="demo">查看示例数据</button>
+    </div>
+    <p id="linkState" role="status">正在读取串口…</p>
+    <div class="links"><a href="/hardware-setup.md" target="_blank" rel="noopener">接线与固件接入</a><a href="/api/hardware/log.csv" download="gatecar-telemetry.csv">导出遥测 CSV</a></div>
+  </section>
+  <section class="readings" aria-label="遥测数据">
+    <div><small>左 / 右轮速</small><strong id="speed">—</strong></div>
+    <div><small>陀螺仪 Z 轴</small><strong id="yaw">—</strong></div>
+    <div><small>电池电压</small><strong id="battery">—</strong></div>
+    <div><small>左 / 右 PWM</small><strong id="pwm">—</strong></div>
+  </section>
+  <section>
+    <div class="chart-head"><h2>轮速曲线</h2><label class="toggle"><input id="compare" type="checkbox">叠加仿真轮速</label></div>
+    <canvas id="chart" width="980" height="290" aria-label="最近 10 秒左右轮速曲线"></canvas>
+    <p class="legend"><span class="left">左轮</span><span class="right">右轮</span><span id="compareInfo" hidden>虚线为仿真，以各自记录起点对齐</span></p>
+  </section>
+</main>
+<script type="module" src="/hardware.js"></script>
+</body>
+</html>

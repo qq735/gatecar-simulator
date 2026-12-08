@@ -1,0 +1,125 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>三轮车仿真中文教程</title><style>body{max-width:950px;margin:40px auto;padding:0 24px;color:#243443;font:16px/1.8 "Microsoft YaHei",sans-serif}h1,h2,h3{color:#126c67}pre{white-space:pre-wrap;background:#eef3f5;padding:16px;border-radius:8px}table{border-collapse:collapse;width:100%}td,th{border:1px solid #cad4da;padding:8px}a{color:#127f77}</style><h1>三轮车房间赛道仿真使用教程</h1>
+<h2>1. 文件和启动</h2>
+<p>保持整个 <code>simulator</code> 文件夹结构，包括 <code>data/course.json</code>、Python文件、<code>index.html</code>、<code>app.js</code>和<code>style.css</code>。不要直接双击HTML开始仿真，界面需要本机Python服务。</p>
+<p>Windows安装64位Python3.10或更新版本，并勾选Add Python to PATH。双击 <code>Start.cmd</code>。首次缺少numpy、scipy或shapely时，启动器会创建本目录的<code>.venv</code>，通过pip下载依赖；这一步需要联网。依赖齐全后，前端和地图均在本机运行，不依赖CDN。</p>
+<p>浏览器通常自动打开 <code>http://127.0.0.1:8890</code>。若端口占用，服务会自动尝试8891～8899，以命令窗口打印的 <code>THREEWHEEL_SIMULATOR_READY</code> 地址为准。关闭命令窗口即停止服务，保留窗口可反复刷新页面。</p>
+<p>手动启动：</p>
+<pre><code class="language-powershell">cd &quot;本机解压目录\simulator&quot;
+python -m pip install -r requirements.txt
+python server.py --port 8890
+</code></pre>
+<p>如仅启动服务、不自动开浏览器：</p>
+<pre><code class="language-powershell">python server.py --no-browser
+</code></pre>
+<h2>2. 先认识地图与坐标</h2>
+<p>全部地图坐标以米为单位，X向右、Y向上，偏航正方向为逆时针。Canvas显示时翻转屏幕Y轴，以保持世界Y向上。白道的可见多边形直接读取制造图同源的<code>road.polygons</code>，包含环岛内孔和两断路口，不用一条粗中心线代替完整白道。</p>
+<p>橙色图形是三轮车，左右两个深色后轮独立驱动，红色前轮为被动全向轮。车头白箭头指向前进方向，黄色线为实际运动轨迹。当前外形为简化运动示意，不是完整SolidWorks三维模型。</p>
+<p>发车点位于地图左下蓝色车库，中心/起点(0.65,0.80)m、初始朝向+X（0°），两侧原先误判的门区现已取消留空并可使用；右下回头弯向右延长1.1m。理想演示会先沿<code>launch.points</code>进入入口，再运行一圈闭合参考路线。蓝区两断路口之间存在参考转移路线，但那一段没有白色PVC；界面勾选“显示理想路线”才能查看这条演示路线。</p>
+<p>单侧环岛、左右都绕的八字、正交十字、Ω额外训练弯、S段、坡道、砖障、锥桶和自带门预留均来自地图<code>features</code>。这些是训练布局的位置描述。坡道、砖障和门位未接入真实接触动力学或电磁硬件模型，演示走过不能证明实车能过。新增的砖障检查仅用约182.2mm宽的保守矩形包络判静态重合：演示、用户代码和手动模式统一使用接触前停止规则。演示额外按已知地图规划绕砖，不能把这个有场景真值的演示当作上传控制器已经学会避障。</p>
+<h2>3. 三种模式</h2>
+<h3>理想路线演示</h3>
+<p>选择“理想路线演示”，按“开始”。它读取地图真实中心路线，通过差速纯追踪生成左右轮速度。这样可以完整查看赛道，包括断路和八字出入。它不代表用户代码通过比赛，不模拟官方“两次斑马线计时”的完整裁判状态机；当前停止条件是经过发车段后完成一圈参考路由。</p>
+<p>速度滑块现为速度上限，最高4 m/s，不是播放倍速或每处恒定4 m/s。直道加速，弯道和绕砖前按曲率及提前刹车约束减速。前端按墙钟累计固定5 ms控制步数，渲染独立进行约80 ms快照插值；电脑过载时不能保证实时帧率，但不会靠变大物理步长伪造更快车辆。</p>
+<h3>左右轮手动测试</h3>
+<p>选择“左右轮手动测试”，填写左右轮m/s并开始。相同正速度直行；相同负速度倒车；右轮快于左轮产生正偏航（逆时针）；左负右正可原地左转。修改参数或配置会重置到地图发车点。</p>
+<h3>用户Python代码</h3>
+<p>点击“下载Python差速示例”，修改后选择<code>.py</code>文件。界面会显示文件名和SHA256摘要，自动切换用户代码模式。按开始后，只有你的<code>step()</code>输出控制左右轮速度，不用理想路线覆盖你的结果。</p>
+<p>示例只提供基础视觉起点，未实现完整的环岛、八字、十字、断路、蓝区发车和避砖策略。由于起点在蓝色发车区，示例可能立刻因没有白道而停车，这是它的真实逻辑结果，不是“仿真跑通”。可以在自己的状态机中先处理发车区寻路与入口捕获；不要将真实地图坐标传给实车算法以冒充视觉识别。</p>
+<h3>网页编辑 C/C++</h3>
+<p>点击「编辑代码」，可修改、增加或整理多文件源码。点击「编译并运行」后，车辆由当前代码控制。报错可点编译日志跳到对应行，右侧可看 188 × 120 相机原图和代码绘图。首次使用需要安装 GCC 或 Clang。接口见 <a href="workspace-api.md">C/C++ 控制器接口</a>。</p>
+<h2>4. 差速模型和尺寸</h2>
+<p>设左右轮线速度分别为vL、vR，轮距为B：</p>
+<pre><code class="language-text">前进速度 v = (vL + vR) / 2
+偏航角速度 ω = (vR - vL) / B
+</code></pre>
+<p>两后轮接地点处不施加自由横移。前全向轮在平面运动学中被动滚动，不用舵机转角求曲率。每侧目标速度经过独立一阶响应，默认时间常数0.14秒，模拟简化轮速建立过程。</p>
+<p>当前CAD配置：轴距0.137 m、轮距0.155 m、后轮直径0.064 m、前轮直径0.058 m。另有规则最小轴距0.150 m配置；轴距主要影响显示和几何尺度，理想差速偏航方程由轮距决定。不能把切到150 mm当成真实底板已经满足规则。质量、惯量、摩擦和电机参数均未实测，因此本程序不据此宣称加速度、最快速度、坡道稳定性或吸附效果。</p>
+<h2>5. Python接口</h2>
+<pre><code class="language-python">def reset(config):
+    return {&quot;track&quot;: config[&quot;track_width_m&quot;]}
+
+def step(sensors, state):
+    return {
+        &quot;left_speed_m_s&quot;: 0.3,
+        &quot;right_speed_m_s&quot;: 0.5,
+        &quot;enabled&quot;: True,
+        &quot;fan&quot;: 0.0,
+    }
+</code></pre>
+<p><code>reset()</code>在重置时调用，返回你的状态字典；<code>step()</code>每5 ms调用。输出必须是有限数值。<code>enabled=False</code>使目标轮速归零，随后按模型电机延迟减速。超过允许范围的目标速度会被限幅。此接口拒绝<code>steer_deg</code>，避免把四轮舵机控制量直接套在三轮差速车上。</p>
+<p><code>fan</code>是0～1的记录量，没有吸附力模型，不改变抓地或气动压力。若要写真实车程序，仍需自己的电调驱动、限流和保护实现。</p>
+<p>传感器输入：</p>
+<table>
+<thead>
+<tr>
+  <th>字段</th>
+  <th>内容与单位</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>dt_s / time_s</td>
+  <td>固定0.005秒步长 / 仿真秒数</td>
+</tr>
+<tr>
+  <td>wheel_l_counts / wheel_r_counts</td>
+  <td>本步编码器增量，默认10000 count/m</td>
+</tr>
+<tr>
+  <td>wheel_l_m_s / wheel_r_m_s</td>
+  <td>简化模型中编码器对应轮速</td>
+</tr>
+<tr>
+  <td>gyro_z_deg_s</td>
+  <td>正方向逆时针，单位°/s</td>
+</tr>
+<tr>
+  <td>camera_gray</td>
+  <td>80×60灰度，按行展开为4800个整数</td>
+</tr>
+<tr>
+  <td>camera_width / camera_height</td>
+  <td>80 / 60</td>
+</tr>
+<tr>
+  <td>frame_new</td>
+  <td>每4步、即20 ms产生一帧</td>
+</tr>
+<tr>
+  <td>line_valid</td>
+  <td>简单参考行白道像素是否足够，不是完整视觉识别</td>
+</tr>
+<tr>
+  <td>line_error</td>
+  <td>图像参考行横向偏差，约−1～1；图像向右为正</td>
+</tr>
+<tr>
+  <td>arm / kill</td>
+  <td>初步使能时刻 / 当前固定False；没有真实急停硬件</td>
+</tr>
+</tbody>
+</table>
+<p>没有真实X/Y、真实偏航、场景类型、路线进度、目标点输入。你可以使用相机灰度自己识别特征；<code>line_valid/line_error</code>只是快速调试用的简化视觉量。</p>
+<p><code>reset(config)</code>提供轮距、轴距、轮径、编码器比例和最大轮速等固定配置，不提供路线几何。</p>
+<h2>6. 相机和噪声</h2>
+<p>相机采用平面针孔投影，参考高度0.20 m、下俯30°、水平视场70°。白道几何与定制图一致；砖障在相机掩膜中显示为灰色遮挡。SF斑马线也按同一feature的五条100×25mm黑带及25mm间隔进入相机灰度，控制器必须自行识别，没有斑马线真值标志。没有真实镜头畸变、俯仰振动、自动曝光、图像传输时序或坡道三维投影。</p>
+<p>左侧可调相机灰度噪声，默认0，单位为灰度标准差。后端还支持<code>gyro_noise_deg_s</code>和固定随机种子，用于复现噪声。不要用0噪声结果推断实车鲁棒性。</p>
+<h2>7. 故障和日志</h2>
+<p>Python代码在独立进程运行，单步默认最多等待0.15秒。异常、无限循环、进程退出或非有限输出会停止本次代码测试并显示原因。独立进程用于防止卡死和崩溃拖垮服务，不是安全沙箱；只运行自己写的或信任的代码。</p>
+<p>语法错误或导入失败不会替换现有有效控制器。重置会重置控制器状态；暂停只停止前端请求，不让后台继续走车。</p>
+<p>“导出CSV轨迹”包含仿真时间、真实场景X/Y（仅供测试后观察）、偏航、左右轮速、简化视觉量和风扇指令。CSV的真实坐标不能作为实车控制输入。这里没有实车电流、负压或真实电磁ADC记录。</p>
+<h2>8. 修改地图与验证</h2>
+<p>地图在<code>data/course.json</code>。定制图也由父目录同一源地图生成。坐标单位必须为米；路由在<code>route.points</code>，可见白道是<code>road.polygons</code>，必须保留环岛等内孔。修改后重新启动服务，并重新生成制造图，不能只改仿真中心线后仍声称两版完全一致。</p>
+<p>后端测试：</p>
+<pre><code class="language-powershell">python -m unittest test_runtime -v
+</code></pre>
+<p>它检查差速正反、原地转向、固定步长、传感器边界、Python导入/异常/超时、HTTP和理想圆形路线一圈。<code>demo_test_report.json</code>记录本次房间图一圈理想演示。<code>qa/browser_report.json</code>记录真实无头Edge里的页面、白道内孔、文件选择器导入和轴距配置切换检查。这些都不是实车或比赛认证。</p>
+<h2>9. 常见问题</h2>
+<p>浏览器打不开：确认命令窗口没有退出，使用打印的完整本机地址；不要用资源管理器双击<code>index.html</code>。</p>
+<p>提示找不到Python：重新安装或将Python加入PATH，再打开命令窗口执行<code>python --version</code>。</p>
+<p>依赖安装失败：可手动执行<code>python -m pip install -r requirements.txt</code>，检查网络和Python位数；程序依赖numpy、scipy和shapely。</p>
+<p>导入后车不动：看<code>enabled</code>、轮速输出、<code>line_valid</code>和错误提示。起点在蓝区，纯白道示例没有发车策略。切到手动模式可先验证左右轮运动。</p>
+<p>车在十字/八字选错路：简单<code>line_error</code>不包含元素状态机。使用原始80×60图像和自己的状态机；理想演示过关不能替代用户算法。</p>
+<p>想直接导入MCU工程：此版只接受可移植Python控制器。Keil、TRAVEO或其他板端完整工程不能在PC直接运行；算法需要通过PC接口适配，外设寄存器、中断和时序仍要在真实硬件验证。</p>
+<p>场景专项验证命令：<code>python -m unittest test_scene_markings -v</code>。它只核对黑带进相机和手动直行触砖停止，不替代轮胎/砖接触动力学。最终同源地图约40.268m，4个白道内孔、5054个离散路由点。</p>
+</html><section><h2>3D视图</h2><p>默认3D立体，可切换2D、透视旋转、俯视、跟车。左键旋转、右键平移、滚轮缩放。跟车模式可近看最新SolidWorks三轮车与双涵道模型。页头已去除学校和队伍信息。</p><p>坡道升降/俯仰只作显示，没有新增真实坡道或气动动力学。150mm配置显示参考车模，不拉伸实际CAD。</p></section>
