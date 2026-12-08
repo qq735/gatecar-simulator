@@ -185,6 +185,7 @@ export class ThreeView {
     this.vehicleRoot.add(contactShadow);
     this._buildFallback(.137, .155);
     this._loadCad();
+    this._loadLegacy();
     this._loadCamera();
     this.resizeObserver = new ResizeObserver(() => this.resize());
     this.resizeObserver.observe(container);
@@ -565,10 +566,29 @@ export class ThreeView {
 
   _syncDisplayModel() {
     const L = this.snapshot?.config?.wheelbase_m || .137;
-    const useCad = Boolean(this.cadModel) && Math.abs(L - .137) < 1e-6;
+    const legacy=this.snapshot?.config?.drive_model==='front_steer';
+    const custom=Boolean(this.pluginModel);
+    const useCad = !custom && !legacy && Boolean(this.cadModel) && Math.abs(L - .137) < 1e-6;
     if (this.cadModel) this.cadModel.visible = useCad;
-    if (this.fallback) this.fallback.visible = !useCad;
-    this._diagnostics.displayModel = useCad ? 'cad137' : Math.abs(L - .137) > 1e-6 ? 'reference150' : 'reference137';
+    if (this.legacyModel)this.legacyModel.visible=legacy&&!custom;
+    if (this.cameraModel)this.cameraModel.visible=!legacy&&!custom;
+    if (this.fallback) this.fallback.visible = !custom&&!useCad&&!(legacy&&this.legacyModel);
+    this._diagnostics.displayModel = custom?'plugin':legacy?'front-steer':useCad ? 'cad137' : Math.abs(L - .137) > 1e-6 ? 'reference150' : 'reference137';
+  }
+
+  _loadLegacy(){
+    new GLTFLoader().load('/assets/vehicle_legacy.glb',g=>{
+      if(this.disposed){disposeTree(g.scene);return;}
+      this.legacyModel=g.scene;this.vehiclePitch.add(g.scene);this._syncDisplayModel();
+    },undefined,error=>{this._diagnostics.legacyModelError=String(error.message||error);});
+  }
+
+  async loadVehicle(url){
+    const token=this.vehicleLoadToken=(this.vehicleLoadToken||0)+1;
+    const model=url?(await new GLTFLoader().loadAsync(url)).scene:null;
+    if(token!==this.vehicleLoadToken||this.disposed){if(model)disposeTree(model);return;}
+    if(this.pluginModel){this.vehiclePitch.remove(this.pluginModel);disposeTree(this.pluginModel);}
+    this.pluginModel=model;if(model)this.vehiclePitch.add(model);this._syncDisplayModel();
   }
 
   setRouteVisible(visible) { this.routeVisible = Boolean(visible); if (this.routeGroup) this.routeGroup.visible = this.routeVisible; }

@@ -1,11 +1,14 @@
 """Local HTTP service for the three-wheel simulator."""
 from pathlib import Path
-import argparse,base64,json,mimetypes,re,threading,time,webbrowser
+import argparse,base64,json,mimetypes,re,sys,threading,time,webbrowser
+APP_ROOT=Path(__file__).resolve().parent.parent
+if str(APP_ROOT) not in sys.path:sys.path.append(str(APP_ROOT))
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from track import Track
 from differential import Simulator
 from hardware_link import Telemetry,serial_ports
 from replay_store import ReplayStore
+from app_paths import BUILD_ROOT
 
 ROOT=Path(__file__).resolve().parent
 WORKSPACE_TEMPLATE='/api/controller/workspace/template'
@@ -25,6 +28,7 @@ STATIC_FILES={
     '/replay.html':'replay.html','/replay.js':'replay.js','/replay.css':'replay.css',
     '/assets/vehicle_threewheel.glb':'assets/vehicle_threewheel.glb',
     '/assets/camera_mount.glb':'assets/camera_mount.glb',
+    '/assets/vehicle_legacy.glb':'../web/assets/vehicle.glb',
     '/templates/gatecar_api_v2.h':'sdk/gatecar_api_v2.h',
     '/templates/gatecar_draw.h':'sdk/gatecar_draw.h',
 }
@@ -38,6 +42,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header('Cache-Control','no-store');self.end_headers();self.wfile.write(body)
     def json(self,data,status=200):self.send(json.dumps(data,ensure_ascii=False,allow_nan=False),'application/json; charset=utf-8',status)
     def do_GET(self):
+        if getattr(self.server,'plugins',None) and self.server.plugins.handle(self,'GET'):return
         path=self.path.split('?',1)[0]
         try:
             if (path.startswith('/api/hardware/') or path.startswith('/api/replays')) and (
@@ -64,15 +69,17 @@ class Handler(BaseHTTPRequestHandler):
                 return self.json(dict(files=workspace_template()))
             with self.server.lock:
                 if path=='/api/sim/telemetry':
-                    rows=self.server.sim.history
+                    rows=getattr(self.server.sim,'samples',self.server.sim.history)
                     stride=max(1,(len(rows)+1799)//1800)
                     return self.json(dict(samples=[dict(elapsed_ms=round(row['time_s']*1000),
                         left_m_s=row['left_m_s'],right_m_s=row['right_m_s']) for row in rows[::stride]]))
                 if path=='/api/state':return self.json(self.server.sim.snapshot())
-                if path=='/api/track':return self.json(self.server.track.payload())
+                if path=='/api/track':return self.json(self.server.sim.track.payload())
                 if path=='/api/log.csv':return self.send('\ufeff'+self.server.sim.csv(),'text/csv; charset=utf-8')
             if path not in STATIC_FILES:return self.json(dict(error='Not found'),404)
             p=ROOT/STATIC_FILES[path]
+            if path=='/example_controller.py' and getattr(self.server.sim,'drive_model',None)=='front_steer':
+                p=APP_ROOT/'examples/controller.py'
             mime='text/plain; charset=utf-8' if path.startswith('/templates/') or p.suffix=='.md' else mimetypes.guess_type(p.name)[0]
             return self.send(p.read_bytes(),mime or 'application/octet-stream')
         except Exception as exc:self.json(dict(error=str(exc)),500)
@@ -81,6 +88,7 @@ class Handler(BaseHTTPRequestHandler):
                 (f'127.0.0.1:{self.server.server_port}',f'localhost:{self.server.server_port}'))
 
     def do_POST(self):
+        if getattr(self.server,'plugins',None) and self.server.plugins.handle(self,'POST'):return
         path=self.path.split('?',1)[0]
         origin=self.headers.get('Origin')
         local_hosts=(f'127.0.0.1:{self.server.server_port}',f'localhost:{self.server.server_port}')
@@ -91,7 +99,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.json(dict(error='该功能仅限本机访问。'),403)
         try:
             size=int(self.headers.get('Content-Length','0'))
-            if size<0 or size>(3_000_000 if path==WORKSPACE_RUN else 800_000):
+            if size<0 or size>(3_000_000 if path in (WORKSPACE_RUN,"/api/import") else 800_000):
                 return self.json(dict(error='请求过大。'),413)
             data=json.loads(self.rfile.read(size)or'{}')
             if not isinstance(data,dict):raise ValueError('请求必须是 JSON 对象。')
@@ -125,19 +133,30 @@ class Handler(BaseHTTPRequestHandler):
 
 class Server(ThreadingHTTPServer):
     daemon_threads=True
-    def __init__(self,address,track,*,replay_dir=None):
+    def __init__(self,address,track,*,replay_dir=None,unified=False,plugin_dir=None):
         super().__init__(address,Handler)
         try:
             self.replays=ReplayStore(replay_dir) if replay_dir is not None else None
             self.track=track
-            self.sim=Simulator(track,self.replays)
-            self.hardware=Telemetry(store=self.replays)
+            self.plugins=None
             self.lock=threading.RLock()
+            if unified:
+                from integrations.unified import UnifiedSimulator,UnifiedAdapter
+                from gatecar_plugins import PluginRuntime
+                from gatecar_plugins.paths import profile_root
+                self.sim=UnifiedSimulator(track,self.replays)
+                self.plugins=PluginRuntime(UnifiedAdapter(lambda handler:self.sim),
+                                           plugin_dir or profile_root('unified',BUILD_ROOT.parent),self.lock)
+                self.sim.runtime=self.plugins
+                self.sim.reset()
+            else:self.sim=Simulator(track,self.replays)
+            self.hardware=Telemetry(store=self.replays)
         except BaseException:
             super().server_close()
             raise
     def server_close(self):
         try:
+            if self.plugins:self.plugins.close()
             self.hardware.close()
             self.sim.close()
             if self.replays:
@@ -145,16 +164,19 @@ class Server(ThreadingHTTPServer):
         finally:
             super().server_close()
 
+    def service_actions(self):
+        if self.plugins:self.plugins.expire()
+
 
 def main():
     parser=argparse.ArgumentParser();parser.add_argument('--map',type=Path,default=ROOT/'data/course.json')
     parser.add_argument('--port',type=int,default=8890);parser.add_argument('--no-browser',action='store_true')
-    parser.add_argument('--replay-dir',type=Path,default=ROOT/'build'/'replays')
+    parser.add_argument('--replay-dir',type=Path,default=BUILD_ROOT/'replays')
     args=parser.parse_args()
     if not args.map.is_file():raise SystemExit('缺少统一地图JSON：'+str(args.map))
     track=Track(args.map);server=None
     for port in range(args.port,args.port+10):
-        try:server=Server(('127.0.0.1',port),track,replay_dir=args.replay_dir);break
+        try:server=Server(('127.0.0.1',port),track,replay_dir=args.replay_dir,unified=True);break
         except OSError:continue
     if server is None:raise SystemExit('本地端口被占用，请指定--port。')
     url=f'http://127.0.0.1:{server.server_port}'

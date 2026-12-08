@@ -31,4 +31,5 @@ void gatecar_step(const GateCarInputV2 *input, GateCarOutputV2 *output)
     output->enabled = 1;
     output->speed_m_s = .65;
     output->yaw_rate_deg_s = 110.0 * error;
+    if (!input->differential) output->steer_deg = 28.0 * error;
 }

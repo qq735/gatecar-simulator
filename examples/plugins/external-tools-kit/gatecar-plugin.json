@@ -1,0 +1,10 @@
+{
+  "schema": "gatecar.plugin.v1",
+  "id": "external-tools-kit",
+  "name": "实车通信与编译调试示例",
+  "version": "1.0.0",
+  "entry": "plugin.py",
+  "requires": {
+    "host": ">=1.1"
+  }
+}

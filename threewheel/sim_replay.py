@@ -21,7 +21,8 @@ class SimulationReplay:
         self.attempted = True
         sim = self.sim
         try:
-            mode = {'demo': '理想路线', 'manual': '手动轮速', 'user_code': '用户算法'}[sim.config['mode']]
+            mode = {'demo': '理想路线', 'manual': '手动轮速', 'user_code': '用户算法',
+                    'native_c':'原版 C 控制器','sensor_reference':'磁传感器参考'}[sim.config['mode']]
             self.run = self.store.begin('simulation', '仿真 · ' + mode,
                                         {'track': sim.track.data.get('title', ''), 'map_sha256': sim.track.source_map_sha256,
                                          'config': dict(sim.config), 'collision_test': sim.collision_test})

@@ -8,3 +8,5 @@ dist/
 *.dylib
 .DS_Store
 .env
+GateCar.spec
+.pytest_cache/

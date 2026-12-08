@@ -14,9 +14,12 @@ import shutil
 import subprocess
 import sys
 import tempfile
+if str(Path(__file__).resolve().parent.parent) not in sys.path:
+    sys.path.append(str(Path(__file__).resolve().parent.parent))
+from app_paths import BUILD_ROOT,RESOURCE_ROOT
 
 
-ROOT = Path(__file__).resolve().parent
+ROOT = RESOURCE_ROOT / 'threewheel'
 MAX_UPLOAD = 2_000_000
 WORKSPACE_CAMERA = (188, 120)
 FRAME_PIXELS = WORKSPACE_CAMERA[0] * WORKSPACE_CAMERA[1]
@@ -316,7 +319,7 @@ def compile_workspace(files):
     compiler = find_compiler()
     if not compiler:
         raise ValueError('编译工作区需要 GCC 或 Clang，请安装并加入 PATH')
-    build = ROOT / 'build' / 'user_projects'
+    build = BUILD_ROOT / 'threewheel' / 'user_projects'
     build.mkdir(parents=True, exist_ok=True)
     workspace = tempfile.TemporaryDirectory(prefix='editor_', dir=build)
     root = Path(workspace.name)

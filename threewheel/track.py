@@ -13,6 +13,19 @@ class Track:
         self.path=Path(path)
         raw=self.path.read_bytes();self.source_map_sha256=hashlib.sha256(raw).hexdigest()
         self.data=json.loads(raw.decode('utf-8-sig'))
+        self._load_data(self.data)
+
+    @classmethod
+    def from_data(cls,data,*,name='plugin-track.json'):
+        instance=cls.__new__(cls)
+        instance.path=Path(name)
+        raw=json.dumps(data,ensure_ascii=False,sort_keys=True).encode('utf-8')
+        instance.source_map_sha256=hashlib.sha256(raw).hexdigest()
+        instance._load_data(json.loads(raw))
+        return instance
+
+    def _load_data(self,data):
+        self.data=data
         d=self.data
         if d.get('units','m') not in ('m','metre','meter'):
             raise ValueError('仿真地图必须使用米单位；不能把毫米坐标直接导入。')

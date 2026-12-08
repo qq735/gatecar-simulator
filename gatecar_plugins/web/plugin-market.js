@@ -1,0 +1,275 @@
+const $ = id => document.getElementById(id);
+const market = '/api/plugin-market/v1';
+const assistant = '/api/plugin-assistant/v1';
+const changes=new BroadcastChannel('gatecar-plugins');
+let activeCatalog=null;
+let activeSource='';
+let favorites=[];
+let installedPlugins=new Map();
+let installing=false;
+const categories=['场地与比赛','车辆与控制','传感器','编辑与分析','界面与外观','外部工具'];
+const types = {map: '地图插件', track: '白道插件', code: '代码插件'};
+
+async function request(path, body) {
+  const options = body === undefined ? {} : {
+    method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)
+  };
+  const response = await fetch(path, options);
+  const result = await response.json();
+  if (!response.ok) throw Error(result.error || response.statusText);
+  return result;
+}
+
+async function run(task) {
+  $('marketStatus').textContent = '';
+  try { await task(); }
+  catch (error) { $('marketStatus').textContent = error.message; }
+}
+
+function node(tag, text) {
+  const element = document.createElement(tag);
+  element.textContent = text;
+  return element;
+}
+
+function button(label, task) {
+  const element = node('button', label);
+  element.type = 'button';
+  element.onclick = async () => {
+    element.disabled = true;
+    try { await run(task); }
+    finally { element.disabled = false; }
+  };
+  return element;
+}
+
+function show(installed) {
+  $('discover').hidden = installed;
+  $('installed').hidden = !installed;
+  $('showInstalled').setAttribute('aria-pressed', String(installed));
+  $('showDiscover').setAttribute('aria-pressed', String(!installed));
+}
+
+async function confirmInstall(result) {
+  const dialog = $('installDialog');
+  $('installDetails').textContent = [
+    result.name, types[result.kind], result.version, result.github_url, result.source_path, result.commit,
+    installedPlugins.has(result.id) ? '将替换已安装版本。更新代码插件后需要重新启用。' : '',
+    result.kind === 'code' ? '安装后默认停用。启用时会在本机运行插件代码。' : ''
+  ].filter(Boolean).join('\n');
+  if (dialog.open) throw Error('请先处理当前安装确认');
+  dialog.returnValue = '';
+  const decision = new Promise(resolve => dialog.addEventListener('close', () => resolve(dialog.returnValue), {once: true}));
+  dialog.showModal();
+  if (await decision !== 'install') {
+    await request(assistant + '/discard', {confirmation: result.confirmation});
+    $('marketStatus').textContent='已取消安装。';
+    return;
+  }
+  $('marketStatus').textContent='正在安装插件…';
+  await request(assistant + '/confirm', {confirmation: result.confirmation});
+  changes.postMessage('changed');
+  await refresh();
+  show(true);
+  $('marketStatus').textContent = '安装完成。回到仿真台可载入或启用。';
+}
+
+async function inspectAndInstall(task) {
+  if(installing)return;
+  installing=true;
+  const buttons=[...document.querySelectorAll('#localForm button, #localPathForm button, #githubForm button')];
+  buttons.forEach(button=>button.disabled=true);
+  try {
+    await run(async()=>{
+      $('marketStatus').textContent='正在检查插件…';
+      await confirmInstall(await task());
+    });
+  } finally {
+    buttons.forEach(button=>button.disabled=false);
+    installing=false;
+  }
+}
+
+function uploadPackage(file) {
+  return new Promise((resolve,reject)=>{
+    const upload=new XMLHttpRequest();
+    upload.open('POST',assistant+'/upload');
+    upload.setRequestHeader('Content-Type','application/zip');
+    upload.upload.onprogress=event=>{
+      $('marketStatus').textContent=event.lengthComputable
+        ? `正在上传插件 ${Math.round(event.loaded/event.total*100)}%…`
+        : '正在上传插件…';
+    };
+    upload.upload.onload=()=>{$('marketStatus').textContent='上传完成，正在检查插件内容…';};
+    upload.onload=()=>{
+      try {
+        const result=JSON.parse(upload.responseText);
+        if(upload.status<200||upload.status>=300)throw Error(result.error||'插件上传失败');
+        resolve(result);
+      }catch(error){reject(error);}
+    };
+    upload.onerror=()=>reject(Error('插件上传连接中断，请重试'));
+    upload.onabort=()=>reject(Error('插件上传已取消'));
+    upload.send(file);
+  });
+}
+
+async function browse(url) {
+  const index = await request(market + '/browse', {url});
+  activeCatalog=index;
+  activeSource=url;
+  $('pluginCategory').replaceChildren(new Option('全部分类',''));
+  for(const category of new Set([...categories,...index.plugins.map(plugin=>plugin.category).filter(Boolean)])){
+    $('pluginCategory').add(new Option(category,category));
+  }
+  renderCatalog();
+}
+
+function renderCatalog() {
+  if(!activeCatalog)return;
+  const index=activeCatalog;
+  const url=activeSource;
+  const search=$('searchPlugins').value.trim().toLocaleLowerCase();
+  const category=$('pluginCategory').value;
+  $('offers').replaceChildren(node('h2', index.title));
+  let count=0;
+  for (const plugin of index.plugins) {
+    const favorite=favorites.some(entry=>entry.url===url&&entry.id===plugin.id);
+    if(category&&plugin.category!==category)continue;
+    if($('favoritesOnly').checked&&!favorite)continue;
+    if(search&&![plugin.name,plugin.id,plugin.author,plugin.description].join(' ').toLocaleLowerCase().includes(search))continue;
+    count++;
+    const card = node('article', '');
+    const select = document.createElement('select');
+    select.setAttribute('aria-label', plugin.name + '版本');
+    for (const version of plugin.versions) {
+      const option = new Option(version.version + (version.compatible ? '' : ' · 不兼容'), version.version);
+      option.disabled = !version.compatible;
+      select.add(option);
+    }
+    const recommended = plugin.versions.find(version => version.compatible);
+    if (recommended) select.value = recommended.version;
+    const install = button('检查安装包', async () => {
+      const version = plugin.versions.find(entry => entry.version === select.value);
+      await confirmInstall(await request(market + '/inspect', {url, id: plugin.id, version: version.version, commit: version.commit}));
+    });
+    install.disabled = !recommended;
+    card.append(node('h3', plugin.name), node('p', types[plugin.kind]), select, install);
+    const details=node('details','');
+    details.append(node('summary','详情'),node('p',plugin.description||'暂无说明'),
+      node('p',plugin.author?'作者 '+plugin.author:''),node('p',plugin.category||'未分类'));
+    for(const version of plugin.versions){
+      details.append(node('p',[version.version,version.requires_host,version.github_url,version.commit].join(' · ')));
+    }
+    card.append(button(favorite?'取消收藏':'收藏',async()=>{
+      const result=await request(market+'/favorite',{url,id:plugin.id,selected:!favorite});
+      favorites=result.favorites;
+      renderCatalog();
+    }),details);
+    $('offers').append(card);
+  }
+  if (!count) $('offers').append(node('p', '此索引没有可列出的插件。'));
+}
+
+async function refresh() {
+  const state = await request(market);
+  favorites=state.favorites||[];
+  activeCatalog=null;
+  $('sources').replaceChildren();
+  $('offers').replaceChildren();
+  for (const source of state.sources) {
+    const row = node('li', source.title + ' ');
+    row.append(button('浏览', () => browse(source.url)), button('移除来源', async () => {
+      await request(market + '/remove', {url: source.url});
+      await refresh();
+    }));
+    $('sources').append(row);
+    $('offers').append(button('浏览 ' + source.title, () => browse(source.url)));
+  }
+  if (!state.sources.length) $('offers').append(node('p', '暂无索引来源。可以添加索引，或直接检查 GitHub 仓库。'));
+  const installed = new Map(state.installed.map(plugin => [plugin.id, plugin]));
+  installedPlugins=installed;
+  const host=await request('/api/plugins/host/v1');
+  const hostIndex=new Map(host.plugins.map(plugin=>[plugin.id,plugin]));
+  $('installedRows').replaceChildren();
+  for (const id of new Set([...installed.keys(), ...Object.keys(state.receipts)])) {
+    const plugin = installed.get(id);
+    const receipt = Object.hasOwn(state.receipts, id) ? state.receipts[id] : null;
+    const row = node('article', '');
+    row.append(node('h3', plugin?.name || id),
+      node('p', [plugin ? types[plugin.kind] : '已卸载', receipt?.version || hostIndex.get(id)?.version].filter(Boolean).join(' · ')));
+    if (receipt && !plugin) row.append(button('重装固定版本', async () => confirmInstall(await request(market + '/reinstall', {id}))));
+    if(plugin?.kind==='code'){
+      const running=hostIndex.get(id);
+      row.append(node('p',running?.error|| (running?.enabled?'已启用':'已停用')));
+      row.append(button(running?.enabled?'停用':'启用',async()=>{
+        const result=await request('/api/plugins/host/v1/'+(running?.enabled?'disable':'enable'),{id});
+        changes.postMessage('changed');
+        const changed=result.plugins.find(entry=>entry.id===id);
+        await refresh();
+        if(changed?.error)throw Error(changed.error);
+      }));
+    }
+    if (plugin) row.append(button('卸载', async () => {
+      if (!window.confirm('卸载「' + plugin.name + '」？')) return;
+      await request('/api/plugins/v1/remove', {id});
+      changes.postMessage('changed');
+      await refresh();
+    }));
+    $('installedRows').append(row);
+  }
+  if (!$('installedRows').children.length) $('installedRows').append(node('p', '暂无已安装插件。'));
+}
+
+$('showDiscover').onclick = () => show(false);
+$('showInstalled').onclick = () => run(async () => { await refresh(); show(true); });
+$('sourceForm').onsubmit = event => {
+  event.preventDefault();
+  run(async () => {
+    const url = $('sourceUrl').value.trim();
+    await request(market + '/add', {url});
+    $('sourceUrl').value = '';
+    await refresh();
+    await browse(url);
+  });
+};
+$('githubForm').onsubmit = event => {
+  event.preventDefault();
+  inspectAndInstall(async () => {
+    const github_url = $('githubUrl').value.trim();
+    const result = await request(assistant + '/inspect', {github_url});
+    return {...result, github_url};
+  });
+};
+$('localForm').onsubmit=event=>{
+  event.preventDefault();
+  const file=$('localPackage').files[0];
+  if(file)inspectAndInstall(()=>uploadPackage(file));
+};
+$('localPathForm').onsubmit=event=>{
+  event.preventDefault();
+  inspectAndInstall(()=>request(assistant+'/local',{path:$('localPath').value.trim()}));
+};
+$('checkUpdates').onclick=()=>run(async()=>{
+  $('checkUpdates').disabled=true;
+  try{
+    const result=await request(market+'/updates',{});
+    $('updateRows').replaceChildren();
+    for(const update of result.updates){
+      const row=node('article','');
+      row.append(node('h3',update.name),node('p',update.current+' → '+update.version),
+        button('检查更新包',async()=>{
+          const checked=await request(market+'/inspect',update);
+          await confirmInstall(checked);
+          row.remove();
+        }));
+      $('updateRows').append(row);
+    }
+    for(const error of result.errors)$('updateRows').append(node('p',error.url+' '+error.error));
+    if(!result.updates.length&&!result.errors.length)$('updateRows').append(node('p','已是索引中最新的兼容版本。'));
+  }finally{$('checkUpdates').disabled=false;}
+});
+$('searchPlugins').oninput=renderCatalog;
+$('pluginCategory').onchange=renderCatalog;
+$('favoritesOnly').onchange=renderCatalog;
+run(refresh);

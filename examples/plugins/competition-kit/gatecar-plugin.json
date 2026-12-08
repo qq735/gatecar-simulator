@@ -1,0 +1,10 @@
+{
+  "schema": "gatecar.plugin.v1",
+  "id": "competition-kit",
+  "name": "比赛规则与场地示例",
+  "version": "1.0.0",
+  "entry": "plugin.py",
+  "requires": {
+    "host": ">=1.1"
+  }
+}

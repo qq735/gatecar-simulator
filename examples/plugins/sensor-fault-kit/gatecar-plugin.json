@@ -1,0 +1,10 @@
+{
+  "schema": "gatecar.plugin.v1",
+  "id": "sensor-fault-kit",
+  "name": "传感器故障注入示例",
+  "version": "1.0.0",
+  "entry": "plugin.py",
+  "requires": {
+    "host": ">=1.1"
+  }
+}

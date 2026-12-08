@@ -1,0 +1,14 @@
+<!doctype html><meta charset="utf-8"><style>body{font:16px sans-serif;padding:16px}label{display:block;margin:12px 0}input,button,select{font:inherit;padding:6px}pre{white-space:pre-wrap}</style>
+<h1>串口与 TCP 调试</h1>
+<label>类型<select id="mode"><option value="tcp">TCP</option><option value="serial">串口 8N1</option></select></label>
+<label>主机地址或 COM 名称<input id="host" value="127.0.0.1"></label>
+<label>TCP 端口或串口波特率<input id="port" type="number" value="9000"></label>
+<button data-action="connect">连接</button><button data-action="close">断开</button>
+<label>发送十六进制<input id="hex"></label><button data-action="write">发送</button><button data-action="read">读取</button>
+<button data-command="compile">编译内置 C 核心</button><button data-command="debug">调试信息</button><pre id="result"></pre>
+<script>
+const pending=new Map();
+function command(id,args){return new Promise((resolve,reject)=>{const requestId=crypto.randomUUID();pending.set(requestId,{resolve,reject});parent.postMessage({type:'gatecar:command',id:'external-tools-kit/'+id,args,requestId},'*');setTimeout(()=>{if(pending.delete(requestId))reject(Error('请求超时'));},65000);});}
+window.addEventListener('message',e=>{if(e.source!==parent)return;const task=pending.get(e.data?.requestId);if(!task)return;pending.delete(e.data.requestId);e.data.error?task.reject(Error(e.data.error)):task.resolve(e.data.result);});
+document.querySelectorAll('button').forEach(button=>button.onclick=async()=>{button.disabled=true;try{const args=Object.fromEntries(['mode','host','port','hex'].map(id=>[id,document.getElementById(id).value]));args.action=button.dataset.action;document.getElementById('result').textContent=JSON.stringify(await command(button.dataset.command||'communicate',args),null,2);}catch(e){document.getElementById('result').textContent=e.message;}finally{button.disabled=false;}});
+</script>
