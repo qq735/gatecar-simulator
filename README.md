@@ -4,7 +4,7 @@
 
 ## 统一 APP
 
-`Start.cmd`、`Start-threewheel.cmd` 和 `GateCar.exe` 均进入同一个界面，在左侧切换“三轮版 · 差速驱动”和“原版 · 舵机转向 / 电磁门”。两者保留各自运动学、场地和控制逻辑，共用插件市场、C/C++ 工作区、实车调试及发车回放。
+`python start.py` 和 `GateCar.exe` 均进入同一个界面，在左侧切换“三轮版 · 差速驱动”和“原版 · 舵机转向 / 电磁门”。两者保留各自运动学、场地和控制逻辑，共用插件市场、C/C++ 工作区、实车调试及发车回放。
 
 - 源码启动：`python start.py`，默认端口 8890；依赖见根目录 `requirements.txt`。
 - Windows 桌面：双击 `GateCar.exe`。构建步骤、存储位置及插件兼容范围见 [统一 APP 与模块接入](docs/UNIFIED_APP.md)。
@@ -25,7 +25,7 @@
 ### Windows
 
 1. 安装64位Python 3.10或更新版本，建议3.12，安装时勾选Add Python to PATH。
-2. 解压后双击 **Start.cmd**。
+2. 解压后运行 **`python start.py`**。
 3. 首次缺少依赖时，启动器会创建`.venv`并安装numpy、scipy、shapely，需要联网。后续运行使用本机依赖，前端不依赖在线CDN。
 4. 浏览器自动打开本地页面，通常为`http://127.0.0.1:8890`。端口占用时自动尝试后续端口，以终端打印地址为准。
 
