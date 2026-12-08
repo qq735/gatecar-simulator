@@ -13,3 +13,6 @@ __pycache__/
 /*_trace.csv
 /demo_test.csv
 /assets/*_manifest.json
+/qa_browser.py
+/qa_speed_render.py
+/qa_three_view.py
