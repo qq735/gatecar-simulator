@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>发车回放 · 三轮车房间赛道</title>
+  <link rel="stylesheet" href="/replay.css">
+</head>
+<body>
+  <header><div><h1>发车回放</h1><p>相机与轨迹共用一条时间轴</p></div><nav><a href="/">仿真</a><a href="/hardware.html">实车调试</a></nav></header>
+  <main>
+    <aside>
+      <div class="heading"><h2>发车记录</h2><button id="refresh" type="button">刷新</button></div>
+      <div id="runs" aria-label="发车记录"></div>
+      <p id="message" role="status">正在读取记录…</p>
+    </aside>
+    <div class="content">
+      <section class="player" hidden>
+        <div class="heading"><div><h2 id="title"></h2><p id="summary"></p></div></div>
+        <div class="controls">
+          <button id="play" class="primary" type="button">播放</button>
+          <button id="previous" type="button" title="上一记录时刻" aria-label="上一记录时刻">上一步</button>
+          <button id="next" type="button" title="下一记录时刻" aria-label="下一记录时刻">下一步</button>
+          <label>速度 <select id="rate"><option value=".25">0.25×</option><option value=".5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option></select></label>
+          <output id="time" for="timeline">0.00 / 0.00 s</output>
+        </div>
+        <input id="timeline" type="range" min="0" step=".001" max="0" value="0" aria-label="回放时刻">
+        <p id="measurements" aria-live="off"></p>
+      </section>
+      <div id="panels" hidden>
+        <section>
+          <h2>相机画面</h2>
+          <figure><figcaption>原始画面 <small id="rawTime"></small></figcaption><canvas id="raw" width="188" height="120"></canvas><p id="rawNote"></p></figure>
+          <figure id="processedPanel" hidden><figcaption>算法绘图 <small id="processedTime"></small></figcaption><canvas id="processed" width="188" height="120"></canvas><p id="processedNote"></p></figure>
+        </section>
+        <section class="trajectory">
+          <h2>行驶轨迹</h2>
+          <canvas id="path" aria-label="车辆轨迹和当前车头方向"></canvas>
+          <p class="legend"><span id="actualLegend">仿真真值</span><span>轮速＋陀螺仪估算</span></p>
+          <p id="pathNote"></p>
+        </section>
+      </div>
+    </div>
+  </main>
+  <script type="module" src="/replay.js"></script>
+</body>
+</html>

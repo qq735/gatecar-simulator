@@ -17,7 +17,9 @@
       <button id="scan">刷新串口</button><button id="connect" class="primary">连接</button><button id="disconnect">断开</button><button id="demo">查看示例数据</button>
     </div>
     <p id="linkState" role="status">正在读取串口…</p>
-    <div class="links"><a href="/hardware-setup.md" target="_blank" rel="noopener">接线与固件接入</a><a href="/api/hardware/log.csv" download="gatecar-telemetry.csv">导出遥测 CSV</a></div>
+    <div class="controls"><button id="recordStart" disabled>手动开始录制</button><button id="recordStop" disabled>结束并保存</button></div>
+    <p id="recordingState" aria-live="polite">连接后自动识别发车。</p>
+    <div class="links"><a href="/replay.html">发车回放</a><a href="/hardware-setup.md" target="_blank" rel="noopener">接线与固件接入</a><a href="/api/hardware/log.csv" download="gatecar-telemetry.csv">导出遥测 CSV</a></div>
   </section>
   <section class="readings" aria-label="遥测数据">
     <div><small>左 / 右轮速</small><strong id="speed">—</strong></div>

@@ -1,0 +1,22 @@
+name: Three-wheel simulator tests
+on:
+  push:
+    paths: ['threewheel/**', '.github/workflows/threewheel.yml']
+  pull_request:
+    paths: ['threewheel/**', '.github/workflows/threewheel.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: threewheel
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements.txt
+      - run: python -m unittest discover -v

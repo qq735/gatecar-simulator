@@ -23,7 +23,7 @@ def integrate_pose(x,y,yaw,left,right,track_width,dt=DT):
 
 
 class Simulator:
-    def __init__(self,track):
+    def __init__(self,track,replay_store=None):
         self.track=track;self.controller=None;self.import_info=None
         self.workspace_active=False
         self.config=dict(mode='demo',profile='cad137',wheelbase_m=.137,track_width_m=.155,
@@ -35,6 +35,10 @@ class Simulator:
                          counts_per_m=10000.,seed=7,show_camera=True)
         self.world=CollisionWorld(track.room,track.features)
         self._bricks=self.world.bricks
+        self.replay=None
+        if replay_store is not None:
+            from sim_replay import SimulationReplay
+            self.replay=SimulationReplay(replay_store,self)
         self.reset()
 
     def reset_config(self,updates):
@@ -89,6 +93,8 @@ class Simulator:
             self.workspace_vision=dict(width=width,height=height,fps=round(1/(DT*CAMERA_TICKS)),
                                        frame_id=0,capture_time_s=0.,raw=None,debug=None,
                                        preview_raw=base64.b64encode(pixels.tobytes()).decode('ascii'))
+        if self.replay:
+            self.replay.reset()
         return self.snapshot()
 
     def controller_config(self,cfg=None):
@@ -286,6 +292,8 @@ class Simulator:
         ticks=max(1,min(400,int(ticks)))
         for _ in range(ticks):
             if self.status in('completed','stopped','collision','timeout'):break
+            if self.replay:
+                self.replay.start()
             self.status='running';c=self.config
             pixels=self.update_camera()
             try:
@@ -294,7 +302,13 @@ class Simulator:
                 elif self.workspace_active:out=self.workspace_command(pixels)
                 else:out=self.controller.step(self.sensors())
             except Exception as exc:
-                self.error=str(exc);self.vl=self.vr=0.;self.status='stopped';break
+                self.error=str(exc);self.vl=self.vr=0.;self.status='stopped'
+                if self.replay:
+                    self.replay.frame(pixels)
+                    self.replay.close('controller_error')
+                break
+            if self.replay:
+                self.replay.frame(pixels)
             self.fan=max(0.,min(1.,float(out.get('fan',0))))
             for attr,key in(('vl','left_speed_m_s'),('vr','right_speed_m_s')):
                 target=max(-c['max_wheel_speed_m_s'],min(c['max_wheel_speed_m_s'],float(out[key])))if out['enabled']else 0.
@@ -313,6 +327,11 @@ class Simulator:
             advance=self.world.sweep(start,self.vl,self.vr,c['track_width_m'],DT,c)
             self.x,self.y,self.yaw=advance['pose']
             self.yawrate=(self.vr-self.vl)/c['track_width_m']
+            if self.replay:
+                counts_per_step=DT*c['counts_per_m']
+                self.replay.sample(elapsed+DT*advance['fraction'],self.encoder_counts[0]/counts_per_step,
+                                   self.encoder_counts[1]/counts_per_step,math.degrees(self.yawrate),
+                                   final=advance['collision'] is not None)
             clearance=advance['minimum_brick_clearance_m']
             if clearance is not None:
                 self.minimum_brick_clearance_m=min(self.minimum_brick_clearance_m,clearance)
@@ -337,6 +356,15 @@ class Simulator:
             if self.tick%10==0:self.history.append(self.telemetry())
             if self.status=='running'and self.launch_done and self.progress-self.start_progress>=self.track.length-.06:self.status='completed'
             if self.status=='running' and self.tick*DT>=180:self.status='timeout'
+            if self.replay and self.status!='running':
+                self.replay.close(self.status)
+        return self.snapshot()
+
+    def stop(self):
+        self.status='stopped'
+        self.vl=self.vr=self.yawrate=self.fan=0.
+        if self.replay:
+            self.replay.close('stopped')
         return self.snapshot()
 
     def telemetry(self):
@@ -348,6 +376,8 @@ class Simulator:
         return dict(config=self.config,state=self.telemetry(),status=self.status,error=self.error,
                     trace=self.trace[-6000:],camera_gray=self.camera.reshape(-1).tolist(),user_controller=self.import_info,
                     vision=dict(self.workspace_vision) if self.workspace_vision is not None else None,
+                    recording=bool(self.replay and self.replay.run and not self.replay.run.closed),
+                    recording_error=self.replay.error if self.replay else '',
                     collision=self.collision,collision_test=self.collision_test,
                     progress_m=max(0,self.progress-self.start_progress),route_length_m=self.track.length,
                     launch_complete=self.launch_done,launch_progress_m=self.launch_progress,
@@ -365,4 +395,5 @@ class Simulator:
         return stream.getvalue()
 
     def close(self):
+        if self.replay:self.replay.close('shutdown')
         if self.controller:self.controller.close();self.controller=None

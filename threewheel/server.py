@@ -1,10 +1,11 @@
 """Local HTTP service for the three-wheel simulator."""
 from pathlib import Path
-import argparse,base64,json,mimetypes,threading,time,webbrowser
+import argparse,base64,json,mimetypes,re,threading,time,webbrowser
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from track import Track
 from differential import Simulator
 from hardware_link import Telemetry,serial_ports
+from replay_store import ReplayStore
 
 ROOT=Path(__file__).resolve().parent
 WORKSPACE_TEMPLATE='/api/controller/workspace/template'
@@ -21,6 +22,7 @@ STATIC_FILES={
     '/workspace-api.md':'workspace-api.md',
     '/hardware.html':'hardware.html','/hardware.js':'hardware.js','/hardware.css':'hardware.css',
     '/hardware-setup.md':'hardware-setup.md',
+    '/replay.html':'replay.html','/replay.js':'replay.js','/replay.css':'replay.css',
     '/assets/vehicle_threewheel.glb':'assets/vehicle_threewheel.glb',
     '/assets/camera_mount.glb':'assets/camera_mount.glb',
     '/templates/gatecar_api_v2.h':'sdk/gatecar_api_v2.h',
@@ -38,8 +40,21 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         path=self.path.split('?',1)[0]
         try:
-            if path.startswith('/api/hardware/') and not self.is_local():
-                return self.json(dict(error='实车调试仅限本机。'),403)
+            if (path.startswith('/api/hardware/') or path.startswith('/api/replays')) and (
+                    not self.is_local() or self.headers.get('Sec-Fetch-Site')=='cross-site'):
+                return self.json(dict(error='该功能仅限本机访问。'),403)
+            if path=='/api/replays':
+                return self.json(dict(runs=self.server.replays.list() if self.server.replays else []))
+            replay_path=re.fullmatch(r'/api/replays/([A-Za-z0-9_-]{1,80})(?:/frames/(\d{1,6}))?',path)
+            if replay_path and self.server.replays:
+                run_id,index=replay_path.groups()
+                try:
+                    if index is None:
+                        return self.json(self.server.replays.load(run_id))
+                    image,format=self.server.replays.frame(run_id,int(index))
+                    return self.send(image,'image/jpeg' if format=='jpeg' else 'application/octet-stream')
+                except (FileNotFoundError,IndexError,KeyError,ValueError):
+                    return self.json(dict(error='此回放或画面不存在。'),404)
             if path=='/api/hardware/ports':return self.json(serial_ports())
             if path=='/api/hardware/state':return self.json(self.server.hardware.snapshot())
             if path=='/api/hardware/log.csv':
@@ -87,6 +102,10 @@ class Handler(BaseHTTPRequestHandler):
             if path=='/api/hardware/disconnect':
                 self.server.hardware.close()
                 return self.json(self.server.hardware.snapshot())
+            if path=='/api/hardware/record/start':
+                return self.json(self.server.hardware.start_recording())
+            if path=='/api/hardware/record/stop':
+                return self.json(self.server.hardware.stop_recording())
             with self.server.lock:
                 if path=='/api/collision-test':
                     return self.json(self.server.sim.prepare_collision_test(data.get('scenario'),data.get('speed_m_s')))
@@ -98,8 +117,7 @@ class Handler(BaseHTTPRequestHandler):
                     code=base64.b64decode(data['base64'],validate=True)
                     return self.json(self.server.sim.import_python(data.get('filename','controller.py'),code))
                 if path=='/api/stop':
-                    self.server.sim.status='stopped';self.server.sim.vl=self.server.sim.vr=0.
-                    return self.json(self.server.sim.snapshot())
+                    return self.json(self.server.sim.stop())
             return self.json(dict(error='Not found'),404)
         except(ValueError,RuntimeError,TypeError,KeyError,SyntaxError)as exc:self.json(dict(error=str(exc)),400)
         except Exception as exc:self.json(dict(error=str(exc)),500)
@@ -107,23 +125,36 @@ class Handler(BaseHTTPRequestHandler):
 
 class Server(ThreadingHTTPServer):
     daemon_threads=True
-    def __init__(self,address,track):
-        self.track=track;self.sim=Simulator(track);self.hardware=Telemetry();self.lock=threading.RLock()
+    def __init__(self,address,track,*,replay_dir=None):
         super().__init__(address,Handler)
+        try:
+            self.replays=ReplayStore(replay_dir) if replay_dir is not None else None
+            self.track=track
+            self.sim=Simulator(track,self.replays)
+            self.hardware=Telemetry(store=self.replays)
+            self.lock=threading.RLock()
+        except BaseException:
+            super().server_close()
+            raise
     def server_close(self):
-        self.hardware.close()
-        self.sim.close()
-        super().server_close()
+        try:
+            self.hardware.close()
+            self.sim.close()
+            if self.replays:
+                self.replays.close()
+        finally:
+            super().server_close()
 
 
 def main():
     parser=argparse.ArgumentParser();parser.add_argument('--map',type=Path,default=ROOT/'data/course.json')
     parser.add_argument('--port',type=int,default=8890);parser.add_argument('--no-browser',action='store_true')
+    parser.add_argument('--replay-dir',type=Path,default=ROOT/'build'/'replays')
     args=parser.parse_args()
     if not args.map.is_file():raise SystemExit('缺少统一地图JSON：'+str(args.map))
     track=Track(args.map);server=None
     for port in range(args.port,args.port+10):
-        try:server=Server(('127.0.0.1',port),track);break
+        try:server=Server(('127.0.0.1',port),track,replay_dir=args.replay_dir);break
         except OSError:continue
     if server is None:raise SystemExit('本地端口被占用，请指定--port。')
     url=f'http://127.0.0.1:{server.server_port}'

@@ -49,6 +49,10 @@ function render() {
   get('connect').disabled = pending || !get('port').value;
   get('disconnect').disabled = pending || !source;
   get('demo').disabled = pending;
+  get('recordStart').disabled = pending || !source || status === 'error' || !!state?.recording;
+  get('recordStop').disabled = pending || !state?.recording;
+  const frames = state?.frames_received || 0;
+  get('recordingState').textContent = (state?.recording ? '正在录制' : '自动识别发车') + ' · 本次连接已收到 ' + frames + ' 帧画面';
   get('speed').textContent = latest ? `${latest.left_m_s.toFixed(2)} / ${latest.right_m_s.toFixed(2)} m/s` : '—';
   get('yaw').textContent = latest ? `${latest.yaw_deg_s.toFixed(1)} °/s` : '—';
   get('battery').textContent = latest ? `${latest.battery_v.toFixed(2)} V` : '—';
@@ -99,6 +103,8 @@ get('port').onchange = render;
 get('connect').onclick = () => signal('/api/hardware/connect',{source:'serial',port:get('port').value,baud:Number(get('baud').value)});
 get('demo').onclick = () => signal('/api/hardware/connect',{source:'demo'});
 get('disconnect').onclick = () => signal('/api/hardware/disconnect',{});
+get('recordStart').onclick = () => signal('/api/hardware/record/start',{});
+get('recordStop').onclick = () => signal('/api/hardware/record/stop',{});
 get('compare').onchange = async () => {
   get('compareInfo').hidden = !get('compare').checked;
   if (get('compare').checked) {
