@@ -2,7 +2,7 @@
 
 智能车软件在环仿真，统一支持三轮差速与舵机转向 / 电磁门两种车型，提供 3D 赛道、Python / C / C++ 控制代码接入、插件市场、实车调试和发车回放。
 
-当前采用微内核、插件运行时与双车型适配层组合的结构：场地、传感器处理链和控制算法可按需安装与组合，已有 V1 命令、面板、主题和车模插件继续兼容。应用内还可检查正式版本并下载更新；Windows EXE 支持退出安装、健康检查与失败回滚。
+当前采用配置装配的微内核与 V2 服务插件架构：车型引擎、会话与调度、存储、通信、UI、分发和更新均通过服务契约组合，已有 V1 命令、面板、主题和车模插件继续兼容。应用内可检查正式版本并下载更新；Windows EXE 支持退出安装、健康检查与失败回滚。
 
 **v1.4.0 配置装配入口**：车型引擎、运行会话、调度、存储、HTTP、桌面、分发、更新及 V2 界面贡献均可选择提供者。`python start.py` 启动新浏览器组合，`python desktop.py` 启动桌面组合；无界面运行用 `python start.py --config examples/headless-differential.json`。原完整界面可加 `--legacy`。配置、替换边界和验收见 [应用装配](docs/APP_ASSEMBLY.md)。原版接口参考见下方。
 
@@ -58,6 +58,49 @@ Windows 也可用源码启动：安装 Python 时勾选 **Add Python to PATH**�
 | 发车回放 | 相机画面、算法绘图与行驶轨迹沿同一时间轴查看 |
 
 构建步骤、数据存储位置和完整插件兼容范围见 [统一 APP 与模块接入](docs/UNIFIED_APP.md)。三轮车型说明见 [三轮版说明](threewheel/README.md)，参与修改见 [参与开发](CONTRIBUTING.md)。
+
+## v1.4.0 插件化架构
+
+启动入口加载 JSON 配置，由装配器选择插件包、服务提供者与参数。桌面版、浏览器版和无界面版使用同一微内核，通过不同插件组合产生。
+
+```mermaid
+flowchart TB
+    CONFIG["应用配置 JSON<br/>plugins / providers / parameters"] --> ASSEMBLY["应用装配器<br/>gatecar_plugins/assembly.py"]
+    ASSEMBLY --> KERNEL["微内核 gatecar_kernel<br/>服务注册 · 依赖 · 作用域 · 生命周期"]
+    ASSEMBLY --> PLUGINS["按配置注册与启用 V2 服务插件"]
+    PLUGINS --> HOST["宿主、通信与界面<br/>application.host / transport.http<br/>ui.host / ui.shell / ui.panel.*"]
+    PLUGINS --> SIM["调度与运行会话<br/>simulation.scheduler<br/>simulation.session"]
+    PLUGINS --> BASE["基础服务<br/>application.commands / application.telemetry<br/>storage.documents / distribution.market<br/>application.updates"]
+    SIM --> ENGINE["完整车型引擎 engine.*<br/>官方差速 · 官方舵机 · 第三方实现"]
+    SIM --> BUSINESS["场地、设备与算法<br/>scene.* / sensor.device.*<br/>sensor.* / controller.*"]
+    ENGINE --> NATIVE["官方引擎的原生实现<br/>threewheel/ · simulation.py<br/>native_core.py / core_bridge.c"]
+```
+
+图中展示装配关系。所有服务统一注册到微内核，由内核管理依赖、作用域与资源清理；内核本身不依赖仿真、HTTP、窗口或 UI 实现。
+
+| 模块 | 当前职责 |
+| --- | --- |
+| `gatecar_kernel/` | 通用服务注册、版本与依赖检查、作用域、启停联动和失败清理重试 |
+| `gatecar_plugins/assembly.py`、`simulation_contracts.py` | 读取配置、选择服务提供者，定义引擎、会话和应用宿主的公开契约 |
+| `gatecar_plugins/session.py`、`execution.py` | 单周期编排、批量/墙钟调度、执行链改写与拒绝、控制器接管和调用轨迹 |
+| `gatecar_plugins/engines/`、`integrations/` | 官方车型引擎插件与原生实现适配，连接场地、传感器设备、处理器和控制器服务 |
+| `threewheel/`、根目录 `simulation.py` 等 | 保留两种官方车型各自的动力学、原生采样、碰撞和计算后端；由引擎插件封装 |
+| `gatecar_plugins/builtin_services.py`、`services.py`、`application_commands.py`、`transport.py` | 可配置的宿主、存储、命令、遥测、HTTP、分发与更新服务；更新安装实现位于 `gatecar_updates/` |
+| `gatecar_plugins/ui.py`、`gatecar_plugins/web/`、`examples/plugins/ui-default/` | V2 UI 宿主、前端挂载与卸载、壳层、面板、编辑器及回放贡献；V1 扩展通过兼容桥接接入 |
+| `examples/*.json`、`examples/plugins/`、`tools/create_plugin.py` | 官方组合配置、可替换插件示例及开发脚手架 |
+
+**运行周期**：调度器驱动会话，按“原生采样 → 传感器处理链 → 控制器调用 → 输出校验 → 动力学推进与碰撞”执行。原生车型使用 5 ms 固定步长；前端和通信层通过命令服务操作会话，不拥有仿真时钟。执行链可改写、拒绝或接管控制器结果，最终输出校验与碰撞约束仍由引擎执行。
+
+**替换与卸载**：替换某层时，通过插件发布相同服务契约，再由配置选择提供者。同名提供者及存储变更须停止应用后重建；预加载的不同车型和业务服务可暂停、复位后切换。线程、进程、连接、路由、文件句柄及 UI 注册由所属插件或宿主登记清理，清理失败保留并报告待重试资源。
+
+| 官方组合 | 配置与入口 |
+| --- | --- |
+| 浏览器版 | `examples/browser.json`，默认 `python start.py` |
+| 桌面版 | `examples/desktop.json`，默认 `python desktop.py` 或 `GateCar.exe` |
+| 无界面批量版 | `examples/headless-differential.json` / `headless-steering.json`，使用 `python start.py --config <配置路径>` |
+| 最小第三方引擎示例 | `examples/headless-minimal.json`，验证新增引擎无需修改会话与调度器 |
+
+配置字段、服务替换及验收见 [应用装配](docs/APP_ASSEMBLY.md)，接口细节见 [引擎与会话契约](docs/ENGINES.md)、[V2 界面贡献](docs/UI_V2.md) 和 [微内核指南](docs/PLUGIN_KERNEL.md)。
 
 ## 插件范围
 
