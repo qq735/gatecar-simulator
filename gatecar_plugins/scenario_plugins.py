@@ -30,6 +30,8 @@ TRACK_FORMAT = 'gatecar.track.v1'
 TRACK_FILE = 'gatecar-track.json'
 SCHEMA = 'gatecar.scenario.v1'
 CODE_SCHEMA = host_contract.SCHEMA
+from .v2 import SCHEMA as V2_SCHEMA, validate_manifest as validate_v2
+CODE_SCHEMAS = (CODE_SCHEMA, V2_SCHEMA)
 CODE_MANIFEST = host_contract.MANIFEST_FILE
 
 
@@ -84,7 +86,7 @@ def register_format(format_id, parser):
     """Register a plugin-supplied parser: parser(dict) -> track description."""
     if not isinstance(format_id, str) or not FORMAT_ID.fullmatch(format_id):
         raise ValueError('格式 ID 应为 3–64 位小写字母、数字、点或短横线')
-    if format_id in (ARCHIVE_FORMAT, TRACK_FORMAT, CODE_SCHEMA):
+    if format_id in (ARCHIVE_FORMAT, TRACK_FORMAT, *CODE_SCHEMAS):
         raise ValueError('不能覆盖内置格式')
     if not callable(parser):
         raise ValueError('格式解析器必须可调用')
@@ -158,6 +160,15 @@ def _code_record(raw, plugin_dir=None):
     """Validate a gatecar.plugin.v1 manifest and build the library record."""
     if not isinstance(raw, dict):
         raise ValueError('插件清单应为 JSON 对象')
+    plugin = raw.get('plugin',raw)
+    if isinstance(plugin,dict) and plugin.get('schema')==V2_SCHEMA:
+        normalized=validate_v2(plugin,plugin_dir)
+        if 'plugin' in raw and (set(raw)!={'schema','id','name','kind','plugin'} or raw.get('schema')!=SCHEMA or raw.get('kind')!='code' or raw.get('id')!=normalized['id']):
+            raise ValueError('V2 代码插件记录与清单不一致')
+        display_name=raw.get('name') if 'plugin' in raw else normalized['name']
+        if not isinstance(display_name,str) or not 1<=len(display_name.strip())<=60:
+            raise ValueError('V2 插件名称应为 1–60 个字')
+        return dict(schema=SCHEMA,id=normalized['id'],name=display_name.strip(),kind='code',plugin=normalized)
     if 'plugin' not in raw and raw.get('schema') != CODE_SCHEMA:
         raise ValueError(f'不支持的插件 schema: {raw.get("schema")}')
     if plugin_dir is not None:
@@ -327,7 +338,7 @@ def _parse_declaration(data):
         raise ValueError('插件清单应为 JSON 对象')
     if data.get('schema') == SCHEMA:
         return manifest(data)
-    if data.get('schema') == CODE_SCHEMA:
+    if data.get('schema') in CODE_SCHEMAS:
         return _code_record(data)
     format_id = data.get('format')
     if format_id == TRACK_FORMAT:
@@ -355,7 +366,7 @@ def _normalize_root(root):
         return _track_record(_read_track(track_path))
     if declaration is not None:
         data = _read_declaration(declaration)
-        if isinstance(data, dict) and data.get('schema') == CODE_SCHEMA:
+        if isinstance(data, dict) and data.get('schema') in CODE_SCHEMAS:
             return _code_record(data, declaration.parent)
         record = _parse_declaration(data)
         editor = declaration.with_name('map-editor.html')
@@ -391,15 +402,15 @@ def normalize_import(path):
         return path
     if isinstance(path, dict):
         if 'format' not in path:
-            if path.get('schema') == CODE_SCHEMA:
+            if path.get('schema') in CODE_SCHEMAS:
                 return _parse_declaration(path)
             return manifest(path)
         format_id = path['format']
         if 'archive_base64' not in path:
-            if format_id == CODE_SCHEMA:
+            if format_id in CODE_SCHEMAS:
                 raise ValueError('代码插件请以 ZIP 包导入')
             return _track_record(path) if format_id == TRACK_FORMAT else _parse_declaration(path)
-        if format_id not in current_formats() and format_id not in (ARCHIVE_FORMAT, CODE_SCHEMA):
+        if format_id not in current_formats() and format_id not in (ARCHIVE_FORMAT, *CODE_SCHEMAS):
             raise ValueError(f'插件包格式没有可用的解析器：{format_id}')
         if set(path) != {'format', 'archive_base64'}:
             raise ValueError('ZIP 请求只接受 format 和 archive_base64 字段')

@@ -12,9 +12,9 @@ def package(output=None):
                 'requirements.txt','README.md','NOTICE.md','LICENSE','使用教程.html'}
     modules={'collision.py','controller_worker.py','demo_avoidance.py','differential.py','hardware_link.py',
              'replay_store.py','server.py','sim_replay.py','start.py','track.py','workspace_controller.py','example_controller.py'}
-    doc_names={'UNIFIED_APP.md','CODE_IMPORT.md','中文使用教程.md','RELEASE_NOTES.md','PLUGIN_DEVELOPMENT.md'}
+    doc_names={'UNIFIED_APP.md','CODE_IMPORT.md','中文使用教程.md','RELEASE_NOTES.md','PLUGIN_DEVELOPMENT.md','PLUGIN_KERNEL.md'}
     tool_names={'tools/create_plugin.py'}
-    asset_roots={'control_src','sdk','examples','web','gatecar_plugins','integrations'}
+    asset_roots={'control_src','sdk','examples','web','gatecar_plugins','gatecar_kernel','integrations'}
     asset_extensions={'.py','.c','.cpp','.h','.js','.css','.html','.json','.glb','.svg','.png','.jpg','.md','.txt'}
     files=set()
     for name in tracked:

@@ -38,6 +38,10 @@ class PluginRequest:
     def do_GET(self):
         try:
             path=urllib.parse.urlsplit(self.path).path
+            if path=='/api/plugin-kernel':
+                with self.server.lock:
+                    if self.server.closed:raise RuntimeError('插件运行时已关闭')
+                    return self.json(self.server.kernel.describe())
             if path=='/api/plugin-state':
                 with self.server.lock:return self.json(self.session().snapshot())
             if path in ('/api/plugin-extensions','/api/plugin-panel','/api/plugin-asset'):
