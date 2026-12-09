@@ -16,7 +16,7 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install -r requirements-dev.txt
-      - run: python -m playwright install --with-deps chromium
+      - run: python -m playwright install --with-deps chromium --only-shell
       - run: python -m unittest discover -s tests -v
       - run: python -m pytest tests/plugins -q
       - run: python -m unittest discover -v
