@@ -241,6 +241,8 @@ class PluginHost:
             except (OSError, UnicodeError, json.JSONDecodeError) as exc:
                 error = f'插件清单无法读取: {exc}'
             if raw is not None:
+                if isinstance(raw,dict) and raw.get('schema')=='gatecar.plugin.v2':
+                    continue
                 try:
                     _check_manifest(raw, plugin_dir)
                 except ValueError as exc:

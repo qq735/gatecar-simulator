@@ -14,13 +14,15 @@ from .plugin_market import MarketSettings
 from .scenario_plugins import PluginLibrary, TRACK_FORMAT, FORMATS, format_scope, register_format
 from .plugin_storage import copy_stream
 from .capabilities import compatibility
+from gatecar_kernel import Kernel
+from .v2 import PluginHosts
 
 WEB = Path(__file__).resolve().parent / 'web'
 ASSETS = {'/plugins/' + path.name: path for path in WEB.iterdir() if path.is_file()}
 
 
 class PluginRuntime:
-    def __init__(self, adapter, data_root, lock=None):
+    def __init__(self, adapter, data_root, lock=None, *, providers=None):
         self.adapter = adapter
         adapter.runtime = self
         self.data_root = Path(data_root).resolve()
@@ -33,9 +35,16 @@ class PluginRuntime:
         self.install_slots = threading.BoundedSemaphore(2)
         self.closed = False
         self._plugin_formats = {}
+        self.kernel = Kernel(providers=providers)
         with format_scope(self.formats):
-            self.plugin_host = PluginHost(self.plugins.plugin_root, capabilities={
+            legacy = PluginHost(self.plugins.plugin_root, capabilities={
                 'app': adapter, 'engine:capabilities': dict(adapter.capabilities)})
+            try:
+                self.plugin_host = PluginHosts(legacy, self.kernel)
+            except Exception:
+                self.kernel.close()
+                legacy.close()
+                raise
             self._sync_plugin_formats()
 
     def handle(self, handler, method):

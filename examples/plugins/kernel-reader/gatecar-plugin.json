@@ -1,0 +1,10 @@
+{
+  "schema": "gatecar.plugin.v2",
+  "id": "kernel-reader",
+  "name": "V2 依赖注入示例",
+  "version": "1.0.0",
+  "entry": "entry.py",
+  "requires": {"kernel": ">=2.0.0"},
+  "provides": [{"name": "demo.read", "version": "1.0.0"}],
+  "inject": [{"name": "demo.counter", "version": ">=1.0.0"}]
+}

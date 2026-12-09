@@ -206,7 +206,8 @@ async function refresh() {
     if (receipt && !plugin) row.append(button('重装固定版本', async () => confirmInstall(await request(market + '/reinstall', {id}))));
     if(plugin?.kind==='code'){
       const running=hostIndex.get(id);
-      row.append(node('p',running?.permissions?'声明的 API 权限：'+(running.permissions.join('、')||'无'):'旧版插件：未限制宿主 API'));
+      row.append(node('p',running?.schema==='gatecar.plugin.v2'?'V2 服务插件：使用声明式依赖注入':
+        running?.permissions?'声明的 API 权限：'+(running.permissions.join('、')||'无'):'旧版插件：未限制宿主 API'));
       if(running?.permission_warnings?.length)row.append(node('p',running.permission_warnings.join('；')));
       row.append(node('p',running?.requires?.engines?.length?'适用车型：'+running.requires.engines.join(' / '):'未限制车型'));
       if(running?.compatibility_errors?.length)row.append(node('p',running.compatibility_errors.join('；')));

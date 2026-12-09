@@ -1,0 +1,10 @@
+{
+  "schema": "gatecar.plugin.v2",
+  "id": "kernel-memory",
+  "name": "V2 内存计数服务",
+  "version": "1.0.0",
+  "entry": "entry.py",
+  "requires": {"kernel": ">=2.0.0"},
+  "provides": [{"name": "demo.counter", "version": "1.0.0"}],
+  "inject": []
+}

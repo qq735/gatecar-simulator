@@ -1,5 +1,7 @@
 # 插件开发指南
 
+新的带依赖与作用域的服务插件见 [V2 微内核指南](PLUGIN_KERNEL.md)。本页保留 V1 接口说明。
+
 ## 创建与安装
 
 运行 `python tools/create_plugin.py my-plugin work/plugins` 生成清单、Python 入口和隔离 HTML 面板。
