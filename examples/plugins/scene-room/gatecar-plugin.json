@@ -1,0 +1,10 @@
+{
+  "schema": "gatecar.plugin.v2",
+  "id": "scene-room",
+  "name": "双车型场地示例",
+  "version": "1.0.0",
+  "entry": "entry.py",
+  "requires": {"kernel": ">=2.0.0", "engines": ["differential", "front_steer"], "capabilities": ["track"]},
+  "provides": [{"name": "scene.room", "version": "1.0.0"}],
+  "inject": []
+}

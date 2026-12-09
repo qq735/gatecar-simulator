@@ -1,5 +1,7 @@
 # GateCar Simulator
 
+源码新增：[V2 场地插件开发与双车型加载](docs/SCENE_PLUGINS.md)，含完整示例、场地模板、兼容检查与停用恢复。
+
 智能车软件在环仿真，统一支持三轮差速与舵机转向 / 电磁门两种车型，提供 3D 赛道、Python / C / C++ 控制代码接入、插件市场、实车调试和发车回放。
 
 **当前正式版：[v1.2.1](https://github.com/qq735/gatecar-simulator/releases/tag/v1.2.1)** · [下载 Windows EXE](https://github.com/qq735/gatecar-simulator/releases/latest/download/GateCar.exe) · [下载跨平台源码包](https://github.com/qq735/gatecar-simulator/releases/latest/download/gatecar-simulator.zip) · [版本说明](docs/RELEASE_NOTES.md)

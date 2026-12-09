@@ -16,6 +16,7 @@ from .plugin_storage import copy_stream
 from .capabilities import compatibility
 from gatecar_kernel import Kernel
 from .v2 import PluginHosts
+from .scenes import Scenes
 
 WEB = Path(__file__).resolve().parent / 'web'
 ASSETS = {'/plugins/' + path.name: path for path in WEB.iterdir() if path.is_file()}
@@ -35,6 +36,7 @@ class PluginRuntime:
         self.install_slots = threading.BoundedSemaphore(2)
         self.closed = False
         self._plugin_formats = {}
+        self._scene_recovery = False
         self.kernel = Kernel(providers=providers)
         with format_scope(self.formats):
             legacy = PluginHost(self.plugins.plugin_root, capabilities={
@@ -46,6 +48,13 @@ class PluginRuntime:
                 legacy.close()
                 raise
             self._sync_plugin_formats()
+        self.scenes = Scenes(self)
+        self.plugin_host.on_change = self._host_changed
+
+    def _host_changed(self):
+        get_sim = getattr(self.adapter, 'get_sim', None)
+        if callable(get_sim):
+            self.scenes.reconcile(get_sim(None))
 
     def handle(self, handler, method):
         path = urlsplit(handler.path).path
@@ -71,6 +80,7 @@ class PluginRuntime:
         return True
 
     def has_filter(self, stage):
+        if self._scene_recovery:return False
         return any(key.startswith('filter:'+stage+':') for key in self.plugin_host.provides())
 
     def apply(self, stage, sim, value):
@@ -86,7 +96,7 @@ class PluginRuntime:
             return apply_filters(self.plugin_host,stage,self.adapter.view(sim),value,eligible)
 
     def emit(self, event, sim, *args):
-        if not self.closed:
+        if not self.closed and not self._scene_recovery:
             with format_scope(self.formats):
                 capabilities=dict(self.plugin_host.provides().get('engine:capabilities',{}))
                 if hasattr(sim,'drive_model'):

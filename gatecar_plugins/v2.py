@@ -222,6 +222,7 @@ class PluginHosts:
     """Existing V1 facade plus V2 service lifecycle, backed by one application kernel."""
     def __init__(self, legacy, kernel):
         self.legacy, self.kernel = legacy, kernel
+        self.on_change = lambda:None
         def setup(ctx):
             ctx.provide('legacy.catalog', LegacyCatalog(legacy))
             ctx.cleanup(legacy.close)
@@ -253,14 +254,20 @@ class PluginHosts:
     def rescan(self):
         self.legacy.rescan()
         self.v2.rescan()
+        self.on_change()
         return self.list()
 
-    def enable(self, identifier):return self._owner(identifier).enable(identifier)
-    def disable(self, identifier):return self._owner(identifier).disable(identifier)
-    def reload(self, identifier):return self._owner(identifier).reload(identifier)
+    def _action(self, action, identifier):
+        try:return getattr(self._owner(identifier),action)(identifier)
+        finally:self.on_change()
+
+    def enable(self, identifier):return self._action('enable',identifier)
+    def disable(self, identifier):return self._action('disable',identifier)
+    def reload(self, identifier):return self._action('reload',identifier)
 
     def enable_all(self):
-        return {**self.legacy.enable_all(),**self.v2.enable_all()}
+        try:return {**self.legacy.enable_all(),**self.v2.enable_all()}
+        finally:self.on_change()
 
     def disable_all(self):
         return {row['id']:self.disable(row['id']) for row in self.list()}
@@ -268,6 +275,7 @@ class PluginHosts:
     def update_capabilities(self, capabilities):
         self.legacy.update_capabilities(capabilities)
         self.v2.update_capabilities(capabilities)
+        self.on_change()
 
     def close(self):
         self.kernel.close()
