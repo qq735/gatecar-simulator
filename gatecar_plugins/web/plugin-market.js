@@ -193,6 +193,7 @@ async function refresh() {
   const installed = new Map(state.installed.map(plugin => [plugin.id, plugin]));
   installedPlugins=installed;
   const host=await request('/api/plugins/host/v1');
+  const scenes=await request('/api/plugin-scenes');
   $('pluginLogs').textContent=[...(host.logs||[]).map(row=>`[${row.plugin}] ${row.message}`),
     ...(host.errors||[]).map(row=>`[${row.plugin}] ${row.error}`)].join('\n')||'暂无日志';
   const hostIndex=new Map(host.plugins.map(plugin=>[plugin.id,plugin]));
@@ -212,6 +213,15 @@ async function refresh() {
       row.append(node('p',running?.requires?.engines?.length?'适用车型：'+running.requires.engines.join(' / '):'未限制车型'));
       if(running?.compatibility_errors?.length)row.append(node('p',running.compatibility_errors.join('；')));
       row.append(node('p',running?.error|| (running?.enabled?'已启用':'已停用')));
+      for(const scene of scenes.scenes.filter(scene=>scene.provider===id)){
+        row.append(node('p','场地：'+scene.name+(scene.selected?' · 当前使用':'')+(scene.error?' · '+scene.error:'')));
+        const load=button('载入场地',async()=>{
+          await request('/api/plugin-scenes/select',{service:scene.service});
+          changes.postMessage('changed');await refresh();
+        });
+        load.disabled=!scene.compatible||scene.selected;row.append(load);
+        if(scene.warnings?.length)row.append(node('p',scene.warnings.join('；')));
+      }
       row.append(button(running?.enabled?'停用':'启用',async()=>{
         const result=await request('/api/plugins/host/v1/'+(running?.enabled?'disable':'enable'),{id});
         changes.postMessage('changed');

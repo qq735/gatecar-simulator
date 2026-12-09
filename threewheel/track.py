@@ -79,6 +79,8 @@ class Track:
                 raise ValueError('场景元素 heading_rad 必须为有限角度')
             if f['kind']=='gate' and ('width_m' not in f or not isinstance(f.get('id'),str)):
                 raise ValueError('门元素需要 id 和 width_m')
+            if f['kind']=='zebra' and (type(f.get('count',5)) is not int or not 1<=f.get('count',5)<=256):
+                raise ValueError('斑马线 count 须为 1–256 的整数')
         polygons=d.get('road',{}).get('polygons',[])
         if polygons:
             self.road=unary_union([Polygon(p['exterior'],p.get('holes',[]))for p in polygons])
@@ -135,8 +137,19 @@ class Track:
         lx=dx*scale+.06;ly=dy*scale
         cs,sn=math.cos(yaw),math.sin(yaw)
         wx=x+lx*cs-ly*sn;wy=y+lx*sn+ly*cs
+        pixels=self.surface(wx,wy)
+        if noise_std:pixels+=rng.normal(0,noise_std,pixels.shape)
+        pixels=np.clip(pixels,0,255).astype(np.uint8)
+        r=40*h//60;ids=np.flatnonzero(pixels[r]>128)
+        valid=len(ids)*80>=3*w
+        error=(float(np.mean(ids))-(w-1)/2)/((w-1)/2) if valid else 0.
+        return pixels,valid,error
+
+    def surface(self,wx,wy):
+        """World-coordinate ground appearance shared by both camera adapters."""
+        wx,wy=np.broadcast_arrays(np.asarray(wx,dtype=float),np.asarray(wy,dtype=float))
         good=np.isfinite(wx)&np.isfinite(wy)
-        road=np.zeros((h,w),dtype=bool);road[good]=contains_xy(self.road,wx[good],wy[good])
+        road=np.zeros(wx.shape,dtype=bool);road[good]=contains_xy(self.road,wx[good],wy[good])
         pixels=np.where(road,238.,26.)
         for feature in self.features:
             if feature.get('kind')!='zebra':continue
@@ -155,14 +168,12 @@ class Track:
             px,py=wx-cx,wy-cy
             u=px*math.cos(heading)+py*math.sin(heading)
             v=-px*math.sin(heading)+py*math.cos(heading)
-            mask=(abs(u)<float(feature.get('length_m',.24))/2)&(abs(v)<float(feature.get('width_m',.115))/2)
+            if 'radius_m' in feature:
+                mask=px*px+py*py < float(feature['radius_m'])**2
+            else:
+                mask=(abs(u)<float(feature.get('length_m',.24))/2)&(abs(v)<float(feature.get('width_m',.115))/2)
             pixels=np.where(mask,80.,pixels)
-        if noise_std:pixels+=rng.normal(0,noise_std,pixels.shape)
-        pixels=np.clip(pixels,0,255).astype(np.uint8)
-        r=40*h//60;ids=np.flatnonzero(pixels[r]>128)
-        valid=len(ids)*80>=3*w
-        error=(float(np.mean(ids))-(w-1)/2)/((w-1)/2) if valid else 0.
-        return pixels,valid,error
+        return pixels
 
     def payload(self):
         return dict(title=self.data.get('title','三轮房间赛道'),units='m',room=dict(vertices=self.room_vertices),

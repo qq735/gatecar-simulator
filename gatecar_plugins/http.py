@@ -38,6 +38,10 @@ class PluginRequest:
     def do_GET(self):
         try:
             path=urllib.parse.urlsplit(self.path).path
+            if path=='/api/plugin-scenes':
+                with self.server.lock:
+                    if self.server.closed:raise RuntimeError('插件运行时已关闭')
+                    return self.json(self.server.scenes.list())
             if path=='/api/plugin-kernel':
                 with self.server.lock:
                     if self.server.closed:raise RuntimeError('插件运行时已关闭')
@@ -166,6 +170,13 @@ class PluginRequest:
             if assistant_request and self.path != AI_PREFIX+'/package' and size > 16384:
                 return self.json(dict(error='插件操作参数过大'),413)
             data=json.loads(self.rfile.read(size) or b'{}')
+            if self.path=='/api/plugin-scenes/select':
+                if not isinstance(data,dict) or set(data)!={'service'}:
+                    raise ValueError('请选择场地服务')
+                with self.server.lock:
+                    if self.server.closed:raise RuntimeError('插件运行时已关闭')
+                    self.server.scenes.select(self.server.adapter.native(self.handler),data['service'])
+                    return self.json(self.server.scenes.list())
             if plugin_request and size > MAX_DATA_BYTES and (not isinstance(data,dict) or 'format' not in data):
                 return self.json(dict(error='标准插件 JSON 不得超过 64 KB'),413)
             if self.path in ('/api/plugin-launch','/api/plugin-unload'):

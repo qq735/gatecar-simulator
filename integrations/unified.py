@@ -29,6 +29,12 @@ class UnifiedAdapter:
         return PluginView(owner)
     def load(self,sim,item):return sim.load_plugin(item)
     def restore(self,sim):return sim.clear_plugin()
+    def prepare_scene(self,data):
+        from integrations.plugin_courses import prepare_scene
+        supported={'gate','brick','obstacle','gap','break','interruption','zebra'}
+        if not isinstance(data,dict) or any(not isinstance(f,dict) or f.get('kind') not in supported for f in data.get('features',[])):
+            raise ValueError('V2 场地包含不支持的场景元素')
+        return prepare_scene(data,gate_posts=True)
 
 
 class PluginView:
@@ -254,28 +260,21 @@ class UnifiedSimulator:
 
     def _filtered_track(self,data):
         from copy import deepcopy
-        from track import Track
+        from integrations.plugin_courses import prepare_scene
         data=self._apply('map',deepcopy(data))
         data=self._apply('course',data)
         if not isinstance(data,dict) or 'route' not in data:raise ValueError('场地过滤器须返回包含 route 的对象')
         data['route']=self._apply('route',data['route'])
-        track=Track.from_data(data,name=(self._selected_track or 'plugin-course')+'.json')
-        if not track.closed:raise ValueError('插件场地当前需要闭合路线')
-        if not math.isfinite(track.length) or track.length>5000:raise ValueError('插件路线长度须不超过 5 km')
-        # Both kernels locate progress in a local window. Sparse third-party
-        # vertices must be sampled before entering that navigation contract.
-        counts=np.maximum(1,np.ceil(track.ds/.025)).astype(np.int64)
-        if int(counts.sum())>200000:raise ValueError('插件路线过长，最多支持 5 km 的采样路线')
-        points=[]
-        for a,b,count in zip(track.points,track.points[1:],counts):
-            points.extend(np.linspace(a,b,int(count),endpoint=False).tolist())
-        points.append(track.points[-1].tolist())
-        data={**track.data,'route':dict(points=points,closed=track.closed)}
-        return Track.from_data(data,name=track.path.name)
+        return prepare_scene(data,gate_posts=bool(self._selected_track and self._selected_track.startswith('scene.')),
+                             name=(self._selected_track or 'plugin-course')+'.json')
 
     def _reset(self,updates=None):
         cfg=self._config(updates or {})
+        if self.runtime and self.runtime._scene_recovery:
+            cfg.update(legacy_settings={},legacy_course='room',gate_mode='all',mode='demo')
         model=cfg['drive_model']
+        if self.runtime and not self.runtime._scene_recovery and model!=self.drive_model:
+            self.runtime.scenes.check_model(model)
         custom=self._selected_data is not None or bool(self.runtime and any(self.runtime.has_filter(stage) for stage in ('map','course','route')))
         if model=='differential':
             from collision import CollisionWorld
@@ -516,8 +515,13 @@ class UnifiedSimulator:
         return self.snapshot()
     def load_plugin(self,item):
         from integrations.plugin_courses import scene_data
+        result=self.load_scene(scene_data(item),item['id'])
+        if self.runtime:self.runtime.scenes.forget()
+        return result
+
+    def load_scene(self,data,identifier):
         previous=(self._selected_track,self._selected_data)
-        self._selected_data=scene_data(item);self._selected_track=item['id']
+        self._selected_data=data;self._selected_track=identifier
         try:return self.reset({'mode':'demo'})
         except Exception:
             self._selected_track,self._selected_data=previous
@@ -526,7 +530,10 @@ class UnifiedSimulator:
     def clear_plugin(self):
         previous=(self._selected_track,self._selected_data)
         self._selected_track=self._selected_data=None
-        try:return self.reset({'mode':'demo'})
+        try:
+            result=self.reset({'mode':'demo'})
+            if self.runtime:self.runtime.scenes.forget()
+            return result
         except Exception:
             self._selected_track,self._selected_data=previous
             raise

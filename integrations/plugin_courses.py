@@ -6,6 +6,44 @@ from shapely.geometry import Point, box
 from shapely.affinity import rotate, translate
 
 
+def prepare_scene(data, *, gate_posts=False, name='plugin-track.json'):
+    """Compile one canonical geometry for display, camera and both collision paths."""
+    from track import Track
+    from copy import deepcopy
+    data = deepcopy(data)
+    if not isinstance(data, dict) or 'route' not in data:
+        raise ValueError('场地须包含 route')
+    track = Track.from_data(data,name=name)
+    if gate_posts:
+        features = list(track.features)
+        ids = {f.get('id') for f in features}
+        for f in track.features:
+            if f['kind'] != 'gate':continue
+            angle = f.get('heading_rad',0)
+            normal = np.array([-math.sin(angle),math.cos(angle)])
+            for sign in (-1,1):
+                identifier = f['id']+'-post-'+str(sign)
+                if identifier in ids:raise ValueError('场地元素 id 与门柱保留名称冲突：'+identifier)
+                features.append(dict(kind='obstacle',id=identifier,
+                    centre=(np.asarray(f['centre'])+sign*(f['width_m']/2+.025)*normal).tolist(),
+                    length_m=.05,width_m=.05,heading_rad=angle))
+                ids.add(identifier)
+        data = {**track.data,'features':features}
+        track = Track.from_data(data,name=name)
+    if not track.closed:
+        raise ValueError('插件场地当前需要闭合路线')
+    if not math.isfinite(track.length) or track.length > 5000:
+        raise ValueError('插件路线长度须不超过 5 km')
+    counts = np.maximum(1, np.ceil(track.ds/.025)).astype(np.int64)
+    if int(counts.sum()) > 200000:
+        raise ValueError('插件路线过长，最多支持 5 km 的采样路线')
+    points = []
+    for a,b,count in zip(track.points, track.points[1:], counts):
+        points.extend(np.linspace(a,b,int(count),endpoint=False).tolist())
+    points.append(track.points[-1].tolist())
+    return Track.from_data({**track.data,'route':dict(points=points,closed=True)},name=name)
+
+
 def scene_data(item):
     from gatecar_plugins.scenario_plugins import manifest
     item=manifest(item)
@@ -97,4 +135,4 @@ class TrackCourse:
     def height(self,xy):return np.zeros(np.asarray(xy).shape[:-1])
     def is_road(self,xy,width,gap):
         p = np.asarray(xy)
-        return contains_xy(self.track.road,p[...,0],p[...,1])
+        return self.track.surface(p[...,0],p[...,1]) > 128

@@ -159,6 +159,27 @@ class Scope:
             binding = self.kernel._find(self, service, {}, optional=False)
             return binding.values[service]
 
+    def services(self, prefix=''):
+        """Snapshot visible service offers for host discovery, retaining local shadowing.
+
+        Values are trusted in-process references, never a serializable diagnostics API.
+        This does not extend a plugin Context's declared injection permissions.
+        """
+        with self.kernel._lock:
+            self._check()
+            result = {}
+            scope = self
+            while scope is not None:
+                local = {s.name for i in scope.active.values() for s in i.spec.provides}
+                for service in sorted(local):
+                    if service.startswith(prefix) and service not in result:
+                        instance = self.kernel._find(scope, service, {}, optional=False)
+                        declaration = next(s for s in instance.spec.provides if s.name == service)
+                        result[service] = dict(provider=instance.spec.id, version=declaration.version,
+                                               value=instance.values[service])
+                scope = scope.parent
+            return result
+
     def emit(self, event, *args):
         """Notifications flow from this scope to its ancestors, never to siblings."""
         with self.kernel._lock:

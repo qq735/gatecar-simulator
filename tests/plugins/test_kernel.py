@@ -14,6 +14,20 @@ def provider(identifier='store', value=None, events=None):
     return Plugin(identifier, setup, provides=(Service('store'),))
 
 
+def test_host_service_discovery_obeys_scope_visibility_and_shadowing():
+    kernel=Kernel();root=kernel.root
+    root.register(provider('parent',{'source':'parent'}));root.enable('parent')
+    child=root.child('first');sibling=root.child('second')
+    child.register(provider('local',{'source':'child'}));child.enable('local')
+    assert child.services('sto')['store']['value']=={'source':'child'}
+    assert sibling.services()['store']['provider']=='parent'
+    assert root.services()['store']['provider']=='parent'
+    assert child.services('unrelated')=={}
+    child.disable('local')
+    assert child.services()['store']['value']=={'source':'parent'}
+    kernel.close()
+
+
 def test_dependency_order_disposal_and_rebind_to_new_provider():
     kernel=Kernel();root=kernel.root;events=[];readers=[]
     root.register(provider(events=events))
