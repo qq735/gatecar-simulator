@@ -63,6 +63,11 @@ Windows 也可用源码启动：安装 Python 时勾选 **Add Python to PATH**�
 
 启动入口加载 JSON 配置，由装配器选择插件包、服务提供者与参数。桌面版、浏览器版和无界面版使用同一微内核，通过不同插件组合产生。
 
+![GateCar v1.4.0 配置装配与服务插件架构](docs/architecture-v1.4.0.svg)
+
+<details>
+<summary>查看 Mermaid 结构图源码</summary>
+
 ```mermaid
 flowchart TB
     CONFIG["应用配置 JSON<br/>plugins / providers / parameters"] --> ASSEMBLY["应用装配器<br/>gatecar_plugins/assembly.py"]
@@ -75,6 +80,8 @@ flowchart TB
     SIM --> BUSINESS["场地、设备与算法<br/>scene.* / sensor.device.*<br/>sensor.* / controller.*"]
     ENGINE --> NATIVE["官方引擎的原生实现<br/>threewheel/ · simulation.py<br/>native_core.py / core_bridge.c"]
 ```
+
+</details>
 
 图中展示装配关系。所有服务统一注册到微内核，由内核管理依赖、作用域与资源清理；内核本身不依赖仿真、HTTP、窗口或 UI 实现。
 

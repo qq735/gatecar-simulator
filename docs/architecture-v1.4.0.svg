@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="920" viewBox="0 0 1000 920" role="img">
+  <title>GateCar v1.4.0 配置装配与服务插件架构</title>
+  <desc>JSON 配置经装配器注册微内核与 V2 服务插件，组合宿主、通信、UI、基础服务、会话调度和车型引擎。</desc>
+  <rect width="1000" height="920" fill="white" />
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#64748b" />
+    </marker>
+  </defs>
+  <g fill="none" stroke="#64748b" stroke-width="2">
+    <path d="M500 105 V135" marker-end="url(#arrow)" />
+    <path d="M500 215 V235 H170 V255" marker-end="url(#arrow)" />
+    <path d="M500 215 V235 H650 V255" marker-end="url(#arrow)" />
+    <path d="M650 340 V375 H170 V410" marker-end="url(#arrow)" />
+    <path d="M650 340 V375 H500 V410" marker-end="url(#arrow)" />
+    <path d="M650 340 V375 H830 V410" marker-end="url(#arrow)" />
+    <path d="M500 530 V600 H330 V650" marker-end="url(#arrow)" />
+    <path d="M500 530 V600 H720 V650" marker-end="url(#arrow)" />
+    <path d="M330 745 V790" marker-end="url(#arrow)" />
+  </g>
+  <g id="config" class="architecture-node">
+    <rect x="350" y="25" width="300" height="80" rx="8" fill="#eff6ff" stroke="#94a3b8" />
+    <text x="500.0" y="59.0" fill="#0f172a" text-anchor="middle" font-size="18" font-weight="600" font-family="Arial, Microsoft YaHei, sans-serif">应用配置 JSON</text>
+    <text x="500.0" y="83.0" fill="#0f172a" text-anchor="middle" font-size="16" font-weight="400" font-family="Arial, Microsoft YaHei, sans-serif">plugins / providers / parameters</text>
+  </g>
+  <g id="assembly" class="architecture-node">
+    <rect x="350" y="135" width="300" height="80" rx="8" fill="#eff6ff" stroke="#94a3b8" />
+    <text x="500.0" y="169.0" fill="#0f172a" text-anchor="middle" font-size="18" font-weight="600" font-family="Arial, Microsoft YaHei, sans-serif">应用装配器</text>
+    <text x="500.0" y="193.0" fill="#0f172a" text-anchor="middle" font-size="16" font-weight="400" font-family="Arial, Microsoft YaHei, sans-serif">gatecar_plugins/assembly.py</text>
+  </g>
+  <g id="kernel" class="architecture-node">
+    <rect x="20" y="255" width="300" height="105" rx="8" fill="#f8fafc" stroke="#94a3b8" />
+    <text x="170.0" y="289.5" fill="#0f172a" text-anchor="middle" font-size="18" font-weight="600" font-family="Arial, Microsoft YaHei, sans-serif">微内核 gatecar_kernel</text>
+    <text x="170.0" y="313.5" fill="#0f172a" text-anchor="middle" font-size="16" font-weight="400" font-family="Arial, Microsoft YaHei, sans-serif">服务注册 · 依赖 · 作用域</text>
+    <text x="170.0" y="337.5" fill="#0f172a" text-anchor="middle" font-size="16" font-weight="400" font-family="Arial, Microsoft YaHei, sans-serif">生命周期与资源清理</text>
+  </g>
+  <g id="plugins" class="architecture-node">
+    <rect x="500" y="255" width="300" height="85" rx="8" fill="#eff6ff" stroke="#94a3b8" />
+    <text x="650.0" y="291.5" fill="#0f172a" text-anchor="middle" font-size="18" font-weight="600" font-family="Arial, Microsoft YaHei, sans-serif">V2 服务插件</text>
+    <text x="650.0" y="315.5" fill="#0f172a" text-anchor="middle" font-size="16" font-weight="400" font-family="Arial, Microsoft YaHei, sans-serif">按配置选择、注册与启用</text>
+  </g>
+  <g id="host" class="architecture-node">
+    <rect x="20" y="410" width="300" height="140" rx="8" fill="#f8fafc" stroke="#94a3b8" />
+    <text x="170.0" y="450.0" fill="#0f172a" text-anchor="middle" font-size="18" font-weight="600" font-family="Arial, Microsoft YaHei, sans-serif">宿主、通信与界面</text>
+    <text x="170.0" y="474.0" fill="#0f172a" text-anchor="middle" font-size="16" font-weight="400" font-family="Arial, Microsoft YaHei, sans-serif">application.host</text>
+    <text x="170.0" y="498.0" fill="#0f172a" text-anchor="middle" font-size="16" font-weight="400" font-family="Arial, Microsoft YaHei, sans-serif">transport.http</text>
+    <text x="170.0" y="522.0" fill="#0f172a" text-anchor="middle" font-size="16" font-weight="400" font-family="Arial, Microsoft YaHei, sans-serif">ui.host / ui.shell / ui.panel.*</text>
+  </g>
+  <g id="session" class="architecture-node">
+    <rect x="350" y="410" width="300" height="120" rx="8" fill="#f8fafc" stroke="#94a3b8" />
+    <text x="500.0" y="452.0" fill="#0f172a" text-anchor="middle" font-size="18" font-weight="600" font-family="Arial, Microsoft YaHei, sans-serif">调度与运行会话</text>
+    <text x="500.0" y="476.0" fill="#0f172a" text-anchor="middle" font-size="16" font-weight="400" font-family="Arial, Microsoft YaHei, sans-serif">simulation.scheduler</text>
+    <text x="500.0" y="500.0" fill="#0f172a" text-anchor="middle" font-size="16" font-weight="400" font-family="Arial, Microsoft YaHei, sans-serif">simulation.session</text>
+  </g>
+  <g id="base" class="architecture-node">
+    <rect x="680" y="410" width="300" height="190" rx="8" fill="#f8fafc" stroke="#94a3b8" />
+    <text x="830.0" y="451.0" fill="#0f172a" text-anchor="middle" font-size="18" font-weight="600" font-family="Arial, Microsoft YaHei, sans-serif">基础服务</text>
+    <text x="830.0" y="475.0" fill="#0f172a" text-anchor="middle" font-size="16" font-weight="400" font-family="Arial, Microsoft YaHei, sans-serif">application.commands</text>
+    <text x="830.0" y="499.0" fill="#0f172a" text-anchor="middle" font-size="16" font-weight="400" font-family="Arial, Microsoft YaHei, sans-serif">application.telemetry</text>
+    <text x="830.0" y="523.0" fill="#0f172a" text-anchor="middle" font-size="16" font-weight="400" font-family="Arial, Microsoft YaHei, sans-serif">storage.documents</text>
+    <text x="830.0" y="547.0" fill="#0f172a" text-anchor="middle" font-size="16" font-weight="400" font-family="Arial, Microsoft YaHei, sans-serif">distribution.market</text>
+    <text x="830.0" y="571.0" fill="#0f172a" text-anchor="middle" font-size="16" font-weight="400" font-family="Arial, Microsoft YaHei, sans-serif">application.updates</text>
+  </g>
+  <g id="engine" class="architecture-node">
+    <rect x="180" y="650" width="300" height="95" rx="8" fill="#f8fafc" stroke="#94a3b8" />
+    <text x="330.0" y="679.5" fill="#0f172a" text-anchor="middle" font-size="18" font-weight="600" font-family="Arial, Microsoft YaHei, sans-serif">完整车型引擎 engine.*</text>
+    <text x="330.0" y="703.5" fill="#0f172a" text-anchor="middle" font-size="16" font-weight="400" font-family="Arial, Microsoft YaHei, sans-serif">官方差速 · 官方舵机</text>
+    <text x="330.0" y="727.5" fill="#0f172a" text-anchor="middle" font-size="16" font-weight="400" font-family="Arial, Microsoft YaHei, sans-serif">第三方实现</text>
+  </g>
+  <g id="business" class="architecture-node">
+    <rect x="570" y="650" width="300" height="115" rx="8" fill="#f8fafc" stroke="#94a3b8" />
+    <text x="720.0" y="689.5" fill="#0f172a" text-anchor="middle" font-size="18" font-weight="600" font-family="Arial, Microsoft YaHei, sans-serif">场地、设备与算法</text>
+    <text x="720.0" y="713.5" fill="#0f172a" text-anchor="middle" font-size="16" font-weight="400" font-family="Arial, Microsoft YaHei, sans-serif">scene.* / sensor.device.*</text>
+    <text x="720.0" y="737.5" fill="#0f172a" text-anchor="middle" font-size="16" font-weight="400" font-family="Arial, Microsoft YaHei, sans-serif">sensor.* / controller.*</text>
+  </g>
+  <g id="native" class="architecture-node">
+    <rect x="180" y="790" width="300" height="100" rx="8" fill="#f8fafc" stroke="#94a3b8" />
+    <text x="330.0" y="822.0" fill="#0f172a" text-anchor="middle" font-size="18" font-weight="600" font-family="Arial, Microsoft YaHei, sans-serif">官方引擎的原生实现</text>
+    <text x="330.0" y="846.0" fill="#0f172a" text-anchor="middle" font-size="16" font-weight="400" font-family="Arial, Microsoft YaHei, sans-serif">threewheel/ · simulation.py</text>
+    <text x="330.0" y="870.0" fill="#0f172a" text-anchor="middle" font-size="16" font-weight="400" font-family="Arial, Microsoft YaHei, sans-serif">native_core.py / core_bridge.c</text>
+  </g>
+</svg>
