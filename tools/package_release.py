@@ -3,19 +3,23 @@ from pathlib import Path
 import hashlib,json,zipfile
 ROOT=Path(__file__).resolve().parents[1]
 def package(output=None):
+    import os
+    from gatecar_version import VERSION
+    if os.environ.get('GITHUB_REF_TYPE')=='tag' and os.environ.get('GITHUB_REF_NAME')!='v'+VERSION:
+        raise ValueError('Release tag must match gatecar_version.VERSION')
     dest=Path(output) if output else ROOT/'dist/gatecar-simulator.zip';dest.parent.mkdir(parents=True,exist_ok=True)
     # Only version-controlled runtime assets are eligible; local imports are never scanned.
     import subprocess,re
     tracked=subprocess.check_output(['git','ls-files','-z'],cwd=ROOT).decode('utf8').split('\0')
-    root_names={'app_paths.py','course.py','reference_course.py','room_course.py','simulation.py','native_core.py',
+    root_names={'app_paths.py','gatecar_version.py','course.py','reference_course.py','room_course.py','simulation.py','native_core.py',
                 'user_controller.py','server.py','start.py','start.sh','desktop.py','core_bridge.c','room_track.json',
                 'requirements.txt','README.md','NOTICE.md','LICENSE','使用教程.html'}
     modules={'collision.py','controller_worker.py','demo_avoidance.py','differential.py','hardware_link.py',
              'replay_store.py','server.py','sim_replay.py','start.py','track.py','workspace_controller.py','example_controller.py'}
-    doc_names={'UNIFIED_APP.md','CODE_IMPORT.md','中文使用教程.md','RELEASE_NOTES.md','PLUGIN_DEVELOPMENT.md','PLUGIN_KERNEL.md','SCENE_PLUGINS.md','SENSOR_PLUGINS.md'}
+    doc_names={'UNIFIED_APP.md','CODE_IMPORT.md','中文使用教程.md','RELEASE_NOTES.md','PLUGIN_DEVELOPMENT.md','PLUGIN_KERNEL.md','SCENE_PLUGINS.md','SENSOR_PLUGINS.md','CONTROLLER_PLUGINS.md','APP_UPDATES.md'}
     tool_names={'tools/create_plugin.py'}
-    asset_roots={'control_src','sdk','examples','web','gatecar_plugins','gatecar_kernel','integrations'}
-    asset_extensions={'.py','.c','.cpp','.h','.js','.css','.html','.json','.glb','.svg','.png','.jpg','.md','.txt'}
+    asset_roots={'control_src','sdk','examples','web','gatecar_plugins','gatecar_kernel','gatecar_updates','integrations'}
+    asset_extensions={'.py','.c','.cpp','.h','.js','.css','.html','.json','.glb','.svg','.png','.jpg','.md','.txt','.ps1'}
     files=set()
     for name in tracked:
         if not name:continue

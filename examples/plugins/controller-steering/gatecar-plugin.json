@@ -1,0 +1,17 @@
+{
+  "schema": "gatecar.plugin.v2",
+  "id": "controller-steering",
+  "name": "舵机基础循线",
+  "version": "1.0.0",
+  "entry": "entry.py",
+  "requires": {
+    "kernel": ">=2.0.0"
+  },
+  "provides": [
+    {
+      "name": "controller.controller-steering",
+      "version": "1.0.0"
+    }
+  ],
+  "inject": []
+}

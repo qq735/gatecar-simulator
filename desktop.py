@@ -14,6 +14,7 @@ def main():
     parser.add_argument('--verify-window',action='store_true',help='Open the desktop window and close after UI readiness')
     parser.add_argument('--verify-output',type=Path)
     parser.add_argument('--data-dir',type=Path)
+    parser.add_argument('--update-health',type=Path,help=argparse.SUPPRESS)
     args=parser.parse_args()
     if args.data_dir:os.environ['GATECAR_DATA_HOME']=str(args.data_dir.resolve())
     from app_paths import BUILD_ROOT,DATA_ROOT
@@ -54,20 +55,47 @@ def main():
                         if state['error'] or state['state']['speed_m_s']<=0:raise RuntimeError('冻结工作区验证失败：'+str(state['error']))
                     report['workspace_compiled']=True
                 else:report['workspace_compiled']='skipped: C compiler unavailable'
+                from gatecar_plugins.scenario_plugins import normalize_import
+                from gatecar_version import VERSION
+                import gatecar_updates
+                identifier='controller-shared'
+                if identifier not in {row['id'] for row in server.plugins.plugin_host.list()}:
+                    server.plugins.plugins.install(normalize_import(root/'examples/plugins'/identifier))
+                server.plugins.plugin_host.rescan()
+                if not server.plugins.plugin_host.enable(identifier):raise RuntimeError('冻结控制器插件启用失败')
+                for model in ('differential','front_steer'):
+                    server.sim.reset({'drive_model':model,'mode':'demo'})
+                    server.plugins.controllers.select(server.sim,'controller.shared',{'gain':0,'speed_m_s':.2})
+                    if server.sim.step(20)['error']:raise RuntimeError('冻结控制器插件执行失败')
+                server.plugins.plugin_host.disable(identifier)
+                report['controller_plugins']=True
+                report['version']=VERSION
+                report['updater_helper']=Path(gatecar_updates.__file__).with_name('install.ps1').is_file()
+                if not report['updater_helper']:raise RuntimeError('缺少更新安装助手')
             report['ok']=True
         else:
             import webview
             window=webview.create_window('GateCar · 车辆仿真',f'http://127.0.0.1:{server.server_port}',width=1440,height=960,min_size=(980,700))
-            if args.verify_window:
+            server.plugins.updater.request_exit=window.destroy
+            if args.verify_window or args.update_health:
                 def check():
                     import time
                     try:
                         for _ in range(60):
                             time.sleep(.5)
                             if window.evaluate_js('Boolean(window.__threewheelTest?.ready)'):
-                                report.update(ok=True,desktop_window=True);return
+                                report.update(ok=True,desktop_window=True)
+                                if args.update_health:
+                                    from gatecar_version import VERSION
+                                    path=args.update_health.resolve()
+                                    if not path.is_relative_to(server.plugins.updater.cache.resolve()):raise ValueError('Invalid update health path')
+                                    path.write_text(json.dumps(dict(ok=True,version=VERSION)),encoding='utf-8')
+                                return
                         report.update(ok=False,error='桌面界面未就绪')
-                    finally:window.destroy()
+                    except Exception as error:
+                        report.update(ok=False,error=str(error))
+                    finally:
+                        if args.verify_window:window.destroy()
                 webview.start(check)
             else:webview.start()
     finally:

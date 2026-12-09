@@ -38,6 +38,21 @@ class PluginRequest:
     def do_GET(self):
         try:
             path=urllib.parse.urlsplit(self.path).path
+            if path=='/api/plugin-updates':return self.json(self.server.updater.status())
+            if path=='/api/plugin-updates/file':
+                ready=self.server.updater.file()
+                asset=ready['path']
+                self.send_response(200)
+                self.send_header('Content-Type','application/octet-stream')
+                self.send_header('Content-Disposition','attachment; filename="'+asset.name+'"')
+                self.send_header('Content-Length',str(asset.stat().st_size))
+                self.end_headers()
+                with asset.open('rb') as source:copy_stream(source,self.wfile)
+                return
+            if path=='/api/plugin-controllers':
+                with self.server.lock:
+                    if self.server.closed:raise RuntimeError('插件运行时已关闭')
+                    return self.json(self.server.controllers.describe())
             if path=='/api/plugin-sensors':
                 with self.server.lock:
                     if self.server.closed:raise RuntimeError('插件运行时已关闭')
@@ -174,6 +189,27 @@ class PluginRequest:
             if assistant_request and self.path != AI_PREFIX+'/package' and size > 16384:
                 return self.json(dict(error='插件操作参数过大'),413)
             data=json.loads(self.rfile.read(size) or b'{}')
+            if self.path.startswith('/api/plugin-updates/'):
+                action=self.path.removeprefix('/api/plugin-updates/')
+                if action=='settings':
+                    if not isinstance(data,dict) or set(data)!={'auto_check'}:raise ValueError('更新设置无效')
+                    return self.json(self.server.updater.settings(data['auto_check']))
+                if data!={}:raise ValueError('更新操作不接受额外参数')
+                callbacks={'check':self.server.updater.check,'download':self.server.updater.download,
+                           'cancel':self.server.updater.cancel,'install':self.server.updater.install}
+                if action not in callbacks:raise ValueError('未知更新操作')
+                return self.json(callbacks[action]())
+            if self.path in ('/api/plugin-controllers/select','/api/plugin-controllers/clear'):
+                if not isinstance(data,dict):raise ValueError('控制器参数无效')
+                with self.server.lock:
+                    if self.server.closed:raise RuntimeError('插件运行时已关闭')
+                    sim=self.server.adapter.native(self.handler)
+                    if self.path.endswith('/clear'):
+                        if data:raise ValueError('停用控制器不接受额外参数')
+                        self.server.controllers.forget(sim,stop=True)
+                        return self.json(self.server.controllers.describe())
+                    if set(data)-{'service','parameters'}:raise ValueError('控制器参数包含未知字段')
+                    return self.json(self.server.controllers.select(sim,data.get('service'),data.get('parameters')))
             if self.path=='/api/plugin-sensors/configure':
                 if not isinstance(data,dict) or set(data)!={'chain'}:raise ValueError('请输入传感器处理链')
                 with self.server.lock:

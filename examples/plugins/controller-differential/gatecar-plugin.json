@@ -1,0 +1,17 @@
+{
+  "schema": "gatecar.plugin.v2",
+  "id": "controller-differential",
+  "name": "差速基础循线",
+  "version": "1.0.0",
+  "entry": "entry.py",
+  "requires": {
+    "kernel": ">=2.0.0"
+  },
+  "provides": [
+    {
+      "name": "controller.controller-differential",
+      "version": "1.0.0"
+    }
+  ],
+  "inject": []
+}

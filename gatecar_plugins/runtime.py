@@ -18,6 +18,8 @@ from gatecar_kernel import Kernel
 from .v2 import PluginHosts
 from .scenes import Scenes
 from .sensors import Sensors
+from .controllers import Controllers
+from gatecar_updates import Updater
 
 WEB = Path(__file__).resolve().parent / 'web'
 ASSETS = {'/plugins/' + path.name: path for path in WEB.iterdir() if path.is_file()}
@@ -38,6 +40,9 @@ class PluginRuntime:
         self.closed = False
         self._plugin_formats = {}
         self._scene_recovery = False
+        self._reset_depth=0
+        self._host_pending=False
+        self._host_reconciling=False
         self.kernel = Kernel(providers=providers)
         with format_scope(self.formats):
             legacy = PluginHost(self.plugins.plugin_root, capabilities={
@@ -51,13 +56,38 @@ class PluginRuntime:
             self._sync_plugin_formats()
         self.scenes = Scenes(self)
         self.sensors = Sensors(self)
+        self.controllers = Controllers(self)
+        self.updater = Updater(self.data_root)
         self.plugin_host.on_change = self._host_changed
 
     def _host_changed(self):
+        if self.closed:return
+        self._host_pending=True
+        if self._reset_depth or self._host_reconciling:return
         get_sim = getattr(self.adapter, 'get_sim', None)
         if callable(get_sim):
-            self.scenes.reconcile(get_sim(None))
-            self.sensors.reconcile(get_sim(None))
+            self._host_reconciling=True
+            try:
+                for _ in range(4):
+                    if not self._host_pending:break
+                    self._host_pending=False
+                    sim=get_sim(None)
+                    controller_removed=self.controllers.prune_missing(sim)
+                    self.sensors.prune_missing()
+                    self.controllers.reconcile(sim)
+                    self.scenes.reconcile(sim)
+                    self.sensors.reconcile(sim)
+                    if controller_removed:sim.stop_plugin_controller()
+                if self._host_pending:self.plugin_host._record('lifecycle','插件状态未收敛，请检查复位回调')
+            finally:self._host_reconciling=False
+
+    def scene_metadata(self):
+        from copy import deepcopy
+        selected=deepcopy(self.scenes.selected)
+        if selected:
+            record=self.plugin_host.v2.records.get(selected['provider'])
+            selected['plugin_version']=record[0]['version'] if record else None
+        return selected
 
     def handle(self, handler, method):
         path = urlsplit(handler.path).path
@@ -146,6 +176,8 @@ class PluginRuntime:
     def close(self):
         with self.lock:
             if self.closed:return
+            self.updater.close()
+            if self.controllers.current:self.controllers.current.close()
             self.sensors.session.close()
             with format_scope(self.formats):
                 self.plugin_host.close()
