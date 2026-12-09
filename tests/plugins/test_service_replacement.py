@@ -93,7 +93,6 @@ def test_large_http_asset_completes_for_progressing_slow_reader(tmp_path,monkeyp
         def setup(handler):
             original_setup(handler)
             handler.connection.setsockopt(socket.SOL_SOCKET,socket.SO_SNDBUF,16384)
-            handler.connection.settimeout(1)
         monkeypatch.setattr(handler_type,'setup',setup)
         host.routes.register('GET', '/slow-asset', lambda _: ('application/octet-stream',payload))
         url = urlsplit(host.endpoint)
@@ -111,7 +110,7 @@ def test_large_http_asset_completes_for_progressing_slow_reader(tmp_path,monkeyp
             while chunk := response.read(16384):
                 assert time.monotonic()<deadline,'slow-reader acceptance exceeded its total deadline'
                 received.extend(chunk)
-                time.sleep(.02)
+                time.sleep(.04)
             assert len(received) == len(payload)
             assert hashlib.sha256(received).digest() == hashlib.sha256(payload).digest()
         finally:
