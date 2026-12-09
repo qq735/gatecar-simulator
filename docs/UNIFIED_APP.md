@@ -30,10 +30,11 @@ V1/V2 C SDK 头文件保持原样，统一 C/C++ 编辑器使用原有 V2 的 `d
 原版导入的 Python/C 控制器继续使用 V1，三轮 Python 接口保持原样。
 
 代码插件可使用命令、隔离面板、主题、GLB 外观、事件、格式解析器及现有宿主接口。
-两个车型接入 config/camera/sensors/control/rules/snapshot/export 过滤；不把三轮输入伪造成磁传感器。
-运动修正不能绕过原生碰撞检查。map/course/route 过滤所需的自定义场地引擎尚未移植，
-场地 JSON 可以安装和保存，当前仅白道 track 包能载入三轮场地。
-原版场地由原版引擎选择。依赖原项目特定模块或全局 override 的插件需要相应引擎，不能保证跨车型工作。
+两个车型接入 map/course/route 及 config/camera/sensors/control/rules/snapshot/export 过滤；不把三轮输入伪造成磁传感器。
+运动修正不能绕过碰撞检查。两种车型均能加载白道 track 和 map 场景包；map 按发车点和门顺序生成演示白道。
+门柱、圆柱及场边进入碰撞检查；grid/bump 保留元数据，尚无栅格视觉及颠簸动力学。
+使用 requires.engines / requires.capabilities 声明车型和能力要求；不兼容插件在导入入口前被拒绝。
+完整契约、脚手架、日志和重载见 [插件开发指南](PLUGIN_DEVELOPMENT.md)。依赖原项目特定模块或全局 override 的插件仍需自行适配。
 代码插件和用户控制器只运行自己编写或信任的代码；进程超时隔离不构成安全沙箱。
 
 ## 大包安装

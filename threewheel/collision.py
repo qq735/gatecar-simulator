@@ -171,6 +171,10 @@ class CollisionWorld:
                 raise ValueError('砖障尺寸和位置无效。')
             shape = _transform(box(-length / 2, -width / 2, length / 2, width / 2),
                                (x, y, heading))
+            if 'radius_m' in feature:
+                radius=float(feature['radius_m'])
+                if not math.isfinite(radius) or radius<=0:raise ValueError('圆柱半径无效')
+                shape=Point(x,y).buffer(radius)
             self.bricks.append((str(feature.get('id', f'brick-{index}')), centre,
                                 math.hypot(length, width) / 2, shape))
         self.walls = []

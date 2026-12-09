@@ -17,9 +17,10 @@ ALIASES={'motor_max_speed':'max_wheel_speed_m_s','wheelbase':'wheelbase_m',
 
 class UnifiedAdapter:
     name='unified'
-    capabilities={'engines':['differential','front_steer'],'track':True,'scene_map':False,
+    capabilities={'engines':['differential','front_steer'],'active_engine':'differential','track':True,'scene_map':True,
+                  'map':True,'course':True,'route':True,
                   'camera_sizes':[[80,60],[188,120]],'persistent_replay':True,
-                  'magnetic':'front_steer only'}
+                  'magnetic':False}
 
     def __init__(self,get_sim):self.get_sim=get_sim
     def native(self,handler):return self.get_sim(handler)
@@ -27,6 +28,7 @@ class UnifiedAdapter:
         owner=getattr(sim,'_owner',sim)
         return PluginView(owner)
     def load(self,sim,item):return sim.load_plugin(item)
+    def restore(self,sim):return sim.clear_plugin()
 
 
 class PluginView:
@@ -88,7 +90,7 @@ class UnifiedSimulator:
         self.config={**self.differential.config,'drive_model':'differential',
                      'legacy_course':'room','gate_mode':'all','penalty_seconds':0.,'legacy_settings':{}}
         self._vision=None;self._frame_id=0;self._last_pixels=None;self._frame_new=False
-        self._plugin_events=[];self._selected_track=None
+        self._plugin_events=[];self._selected_track=None;self._selected_data=None
         self.samples=[]
         self.replay=None
         if replay_store is not None:
@@ -228,9 +230,59 @@ class UnifiedSimulator:
         return cfg
 
     def reset(self,updates=None):
+        # Geometry and configuration validation must not destroy a running setup.
+        previous=self.__dict__.copy()
+        differential=self.differential.__dict__.copy()
+        legacy=self.legacy.__dict__.copy() if self.legacy else None
+        self._reset_model=(updates or {}).get('drive_model',self.drive_model)
+        try:return self._reset(updates)
+        except Exception:
+            controller_failure=self.__dict__.get('_controller_reset_failure')
+            if self.legacy and legacy is None:self.legacy.close()
+            self.__dict__.clear();self.__dict__.update(previous)
+            self.differential.__dict__.clear();self.differential.__dict__.update(differential)
+            if self.legacy and legacy:
+                self.legacy.__dict__.clear();self.legacy.__dict__.update(legacy)
+                if controller_failure and self.drive_model=='front_steer':
+                    self.legacy.status='stopped';self.legacy.vl=self.legacy.vr=self.legacy.yawrate=0.
+                    self.legacy.controller_error='控制器复位失败，请修复并重新导入：'+controller_failure
+                    self.legacy.output={**self.legacy.output,'enabled':0,'left_pwm':0,'right_pwm':0,'target_l':0,'target_r':0}
+            raise
+        finally:
+            self.__dict__.pop('_reset_model',None)
+            self.__dict__.pop('_controller_reset_failure',None)
+
+    def _filtered_track(self,data):
+        from copy import deepcopy
+        from track import Track
+        data=self._apply('map',deepcopy(data))
+        data=self._apply('course',data)
+        if not isinstance(data,dict) or 'route' not in data:raise ValueError('场地过滤器须返回包含 route 的对象')
+        data['route']=self._apply('route',data['route'])
+        track=Track.from_data(data,name=(self._selected_track or 'plugin-course')+'.json')
+        if not track.closed:raise ValueError('插件场地当前需要闭合路线')
+        if not math.isfinite(track.length) or track.length>5000:raise ValueError('插件路线长度须不超过 5 km')
+        # Both kernels locate progress in a local window. Sparse third-party
+        # vertices must be sampled before entering that navigation contract.
+        counts=np.maximum(1,np.ceil(track.ds/.025)).astype(np.int64)
+        if int(counts.sum())>200000:raise ValueError('插件路线过长，最多支持 5 km 的采样路线')
+        points=[]
+        for a,b,count in zip(track.points,track.points[1:],counts):
+            points.extend(np.linspace(a,b,int(count),endpoint=False).tolist())
+        points.append(track.points[-1].tolist())
+        data={**track.data,'route':dict(points=points,closed=track.closed)}
+        return Track.from_data(data,name=track.path.name)
+
+    def _reset(self,updates=None):
         cfg=self._config(updates or {})
         model=cfg['drive_model']
+        custom=self._selected_data is not None or bool(self.runtime and any(self.runtime.has_filter(stage) for stage in ('map','course','route')))
         if model=='differential':
+            from collision import CollisionWorld
+            track=self._filtered_track(self._selected_data or self.original_track.data) if custom else self.original_track
+            self.differential.track=track
+            self.differential.world=CollisionWorld(track.room,track.features)
+            self.differential._bricks=self.differential.world.bricks
             native={k:cfg[k] for k in self.differential.config}
             self.differential.reset(native)
             cfg.update(self.differential.config)
@@ -250,33 +302,59 @@ class UnifiedSimulator:
                         camera_pitch_deg=cfg['camera_pitch_deg'],camera_hfov_deg=cfg['camera_hfov_deg'],
                         camera_delay_ms=cfg['camera_delay_ms'],motor_time_ms=max(20,cfg['motor_tau_s']*1000))
             native.update(cfg['legacy_settings'])
-            if native['controller']=='native_c' and self.legacy.core.library is None:self.legacy.core.rebuild()
-            self.legacy.reset(native)
+            override=None
+            if custom:
+                from integrations.plugin_courses import TrackCourse
+                from simulation import make_course,validate
+                from types import SimpleNamespace
+                native=validate(native)
+                data=self._selected_data
+                if data is None:
+                    course=make_course(native)
+                    sx,sy,heading=course.start or (native['start_x'],native['start_y'],0.)
+                    preview=SimpleNamespace(course=course,cfg=native,
+                        gates=getattr(course,'gates',[dict(course.gate,id='single',name='电磁门')]),
+                        x=sx-native['start_y']*math.sin(heading),y=sy+native['start_y']*math.cos(heading),
+                        yaw=heading+math.radians(native['start_yaw_deg']))
+                    data=self._legacy_track(preview).data
+                track=self._filtered_track(data)
+                override=TrackCourse(track)
+            self.legacy.course_override=override
+            try:self.legacy.reset(native)
+            except Exception as error:
+                if native['controller']=='user_code':self._controller_reset_failure=str(error) or type(error).__name__
+                raise
             cfg.update(wheelbase_m=self.legacy.cfg['wheelbase'],track_width_m=self.legacy.cfg['track_width'],
                        seed=self.legacy.cfg['seed'],counts_per_m=self.legacy.cfg['counts_per_m'],
                        motor_tau_s=self.legacy.cfg['motor_time_ms']/1000)
-            self.track=self._legacy_track()
+            self.track=track if custom else self._legacy_track()
         if self.replay:self.replay.reset()
         self.drive_model=model;self.config=cfg
         self.samples=[]
         self._vision=None;self._frame_id=0;self._last_pixels=None;self._frame_new=False
         self._emit('reset')
-        return self.snapshot()
+        result=self.snapshot()
+        if self.runtime:
+            caps={**self.runtime.adapter.capabilities,'active_engine':model,'magnetic':model=='front_steer'}
+            self.runtime.plugin_host.update_capabilities(caps)
+            self.runtime._sync_plugin_formats()
+        return result
 
-    def _legacy_track(self):
+    def _legacy_track(self,legacy=None):
         from track import Track
         from shapely.geometry import LineString
-        course=self.legacy.course
+        legacy=self.legacy if legacy is None else legacy
+        course=legacy.course
         road=getattr(course,'visible_shape',None)
-        if road is None:road=LineString(course.points).buffer(self.legacy.cfg['road_width']/2)
+        if road is None:road=LineString(course.points).buffer(legacy.cfg['road_width']/2)
         shapes=[road] if road.geom_type=='Polygon' else list(road.geoms)
         features=[dict(kind='gate',id=g['id'],label=g['name'],centre=g['centre'],
-                       heading_rad=g['heading'],length_m=.1,width_m=self.legacy.cfg['gate_width']) for g in self.legacy.gates]
+                       heading_rad=g['heading'],length_m=.1,width_m=legacy.cfg['gate_width']) for g in legacy.gates]
         return Track.from_data(dict(title='原版多电磁门 · 舵机转向',units='m',
-            route=dict(points=course.points.tolist(),closed=True),road_width_m=self.legacy.cfg['road_width'],
+            route=dict(points=course.points.tolist(),closed=True),road_width_m=legacy.cfg['road_width'],
             room=dict(vertices=getattr(course,'room',[])),
             road=dict(polygons=[dict(exterior=list(p.exterior.coords),holes=[list(r.coords) for r in p.interiors]) for p in shapes]),
-            start=dict(x_m=self.legacy.x,y_m=self.legacy.y,yaw_deg=math.degrees(self.legacy.yaw)),features=features),
+            start=dict(x_m=legacy.x,y_m=legacy.y,yaw_deg=math.degrees(legacy.yaw)),features=features),
             name='legacy-course.json')
 
     def controller_config(self):
@@ -350,7 +428,15 @@ class UnifiedSimulator:
             if self._status() in TERMINAL:break
             if self.replay:self.replay.start()
             self._emit('before_step')
-            try:self.kernel.step(1)
+            old_state=None
+            if self.drive_model=='front_steer' and getattr(self.legacy,'course_override',None):
+                old_state=self.legacy.__dict__.copy()
+                old_state['adc_queue']=self.legacy.adc_queue.copy()
+                old_state['camera_queue']=self.legacy.camera_queue.copy()
+                lengths={key:len(old_state[key]) for key in ('history','trace','events','gate_passes')}
+            try:
+                self.kernel.step(1)
+                if old_state is not None:self._scene_collision(old_state,lengths)
             except Exception as error:
                 self.stop();self._plugin_events.append({'event':str(error),'t':self.time})
                 raise
@@ -429,20 +515,38 @@ class UnifiedSimulator:
         if self.replay:self.replay.reset()
         return self.snapshot()
     def load_plugin(self,item):
-        if item['kind']!='track':raise ValueError('本体可安装场地包；当前统一车型适配器载入白道格式，其他场地需相应场地引擎')
-        if self.drive_model!='differential':raise ValueError('白道插件目前由三轮赛道适配器载入，请切换三轮车型')
-        from track import Track
-        data=dict(units='m',title=item['name'],route=dict(points=item['track']['points'],closed=True),
-                  road_width_m=item['track']['width_m'],features=[])
-        track=Track.from_data(data,name=item['id']+'.json')
-        from differential import Simulator
-        candidate=Simulator(track);candidate._owner=self;candidate.plugin_bridge=self
-        previous=self.differential
-        self.differential=candidate;self.track=track
-        try:result=self.reset({'mode':'demo'})
-        except Exception:self.differential=previous;self.track=previous.track;candidate.close();raise
-        previous.close();self._selected_track=item['id']
-        return result
+        from integrations.plugin_courses import scene_data
+        previous=(self._selected_track,self._selected_data)
+        self._selected_data=scene_data(item);self._selected_track=item['id']
+        try:return self.reset({'mode':'demo'})
+        except Exception:
+            self._selected_track,self._selected_data=previous
+            raise
+
+    def clear_plugin(self):
+        previous=(self._selected_track,self._selected_data)
+        self._selected_track=self._selected_data=None
+        try:return self.reset({'mode':'demo'})
+        except Exception:
+            self._selected_track,self._selected_data=previous
+            raise
+
+    def _scene_collision(self,old_state,lengths):
+        from shapely.geometry import box
+        from shapely.affinity import rotate,translate
+        from shapely.ops import unary_union
+        from integrations.plugin_courses import obstacle_shapes
+        def body(pose):
+            return translate(rotate(box(-.20,-.095,.20,.095),pose[2],use_radians=True),pose[0],pose[1])
+        old_pose=tuple(old_state[key] for key in ('x','y','yaw'))
+        swept=unary_union([body(old_pose),body((self.x,self.y,self.yaw))]).convex_hull
+        if not self.track.room.covers(swept) or any(swept.intersects(shape) for shape in obstacle_shapes(self.track)):
+            for key,length in lengths.items():del old_state[key][length:]
+            self.legacy.__dict__.update(old_state)
+            self.legacy.status='collision'
+            self.legacy.vl=self.legacy.vr=self.legacy.yawrate=0.
+            self.legacy.output={**self.legacy.output,'enabled':0,'left_pwm':0,'right_pwm':0,'target_l':0,'target_r':0}
+            self.legacy.events.append(dict(t=self.time,event='插件场地碰撞',fault='房间边界或障碍物'))
     def close(self):
         if self.replay:self.replay.close('shutdown')
         self.differential.close()

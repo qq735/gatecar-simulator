@@ -49,6 +49,13 @@ def validate(updates):
     if cfg['calibration']=='measured' and len(rows)<5:raise ValueError('实测标定至少需要5行数据')
     return cfg
 
+def make_course(config):
+    if config['course']=='room':
+        from room_course import RoomCourse
+        return RoomCourse(config['gate_mode'],config['gate_width'],config['gap_length'])
+    return Course(config['course'],config['gate_x'])
+
+
 class Simulation:
     def __init__(self,core=None):
         self.core=core or NativeCore();self.user_controller=None;self.controller_error='';self.reset()
@@ -60,10 +67,9 @@ class Simulation:
         self.output={k:0 for k in ['steer','left_pwm','right_pwm','fan_command','target_l','target_r','mag_error','mag_valid','enabled','element','gate','fault','finish_count','finished']}
         self.output['steer']=2975;self.status='ready';self.events=[];self.history=[];self.trace=[];self.has_guided=False;self.passed_gate=False;self.clear_seen=False
         self.adc_queue=collections.deque();self.camera_queue=collections.deque();self.current_frame=dict(error=0,line=True,gap=False,mask=[])
-        if c['course']=='room':
-            from room_course import RoomCourse
-            self.course=RoomCourse(c['gate_mode'],c['gate_width'],c['gap_length'])
-        else:self.course=Course(c['course'],c['gate_x'])
+        if getattr(self,'course_override',None) is not None:
+            self.course=self.course_override
+        else:self.course=make_course(c)
         if self.course.start is not None:
             sx,sy,heading=self.course.start;self.x=float(sx-c['start_y']*math.sin(heading));self.y=float(sy+c['start_y']*math.cos(heading));self.yaw=heading+math.radians(c['start_yaw_deg'])
         self.gates=getattr(self.course,'gates',[dict(self.course.gate,id='single',name='电磁门')])
@@ -72,7 +78,7 @@ class Simulation:
             g=self.gates[0];begin=max(0,g['progress']-1.0);position,heading=self.course.pose(begin)
             self.x=float(position[0]-c['start_y']*math.sin(heading));self.y=float(position[1]+c['start_y']*math.cos(heading));self.yaw=heading+math.radians(c['start_yaw_deg'])
             self.local_end_progress=g['progress']+1.0
-        self.fields=[RectangularGate(*g['centre'],c['gate_width'],c['gate_height'],c['gate_ampere_turns'],heading=g['heading']) for g in self.gates]
+        self.fields=[RectangularGate(*g['centre'],g.get('width',c['gate_width']),g.get('height',c['gate_height']),c['gate_ampere_turns'],heading=g['heading']) for g in self.gates]
         self.field=self.fields[0] if self.fields else RectangularGate(0,0,c['gate_width'],c['gate_height'],0)
         self.progress,self.road_distance,self.route_index=self.course.locate([self.x,self.y]);self.start_progress=self.progress;self.element_label='直道';self.element_code=0
         self.core.reset(c)
@@ -176,17 +182,18 @@ class Simulation:
             self.element_label,self.element_code=self.course.element(self.progress,self.route_index)
             # Gate plane collision checks the swept vehicle centre/half-width against opening.
             for gate_index,g in enumerate(self.gates):
+                gate_width=g.get('width',c['gate_width'])
                 tangent=np.array([math.cos(g['heading']),math.sin(g['heading'])]);normal=np.array([-tangent[1],tangent[0]])
                 delta=np.array([self.x,self.y])-np.array(g['centre']);gate_u=float(delta@tangent);gate_v=float(delta@normal)
                 previous_delta=delta-np.array([math.cos(self.yaw),math.sin(self.yaw)])*v*DT
                 previous_u=float(previous_delta@tangent)
                 if abs(gate_u)<=.10 and abs(gate_v)<.7:
                     relative=self.yaw-g['heading'];extent=.095*abs(math.cos(relative))+.20*abs(math.sin(relative))
-                    clearance=c['gate_width']/2-abs(gate_v)-extent
-                    if abs(gate_v)<c['gate_width']/2:self.minimum_gate_clearance=min(self.minimum_gate_clearance,clearance)
-                    if clearance<0 and abs(gate_v)-extent<c['gate_width']/2+.025:
+                    clearance=gate_width/2-abs(gate_v)-extent
+                    if abs(gate_v)<gate_width/2:self.minimum_gate_clearance=min(self.minimum_gate_clearance,clearance)
+                    if clearance<0 and abs(gate_v)-extent<gate_width/2+.025:
                         self.status='collision';self.events.append(dict(t=round(self.time,3),event=g.get('name','电磁门')+'门框碰撞',fault='车身外包络越界'))
-                if previous_u<=0<gate_u and abs(gate_v)<c['gate_width']/2:
+                if previous_u<=0<gate_u and abs(gate_v)<gate_width/2:
                     self.passed_gate=True
                     expected_lap=math.floor((self.progress-self.start_progress)/self.course.length)
                     key=(gate_index,expected_lap)

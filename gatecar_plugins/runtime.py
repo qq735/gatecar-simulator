@@ -11,8 +11,9 @@ from .http import PluginRequest
 from .plugin_extensions import apply as apply_filters
 from .plugin_host import PluginHost
 from .plugin_market import MarketSettings
-from .scenario_plugins import PluginLibrary, TRACK_FORMAT, FORMATS, format_scope, register_format, unregister_format
+from .scenario_plugins import PluginLibrary, TRACK_FORMAT, FORMATS, format_scope, register_format
 from .plugin_storage import copy_stream
+from .capabilities import compatibility
 
 WEB = Path(__file__).resolve().parent / 'web'
 ASSETS = {'/plugins/' + path.name: path for path in WEB.iterdir() if path.is_file()}
@@ -66,21 +67,40 @@ class PluginRuntime:
     def apply(self, stage, sim, value):
         if self.closed or not self.has_filter(stage):return value
         with format_scope(self.formats):
-            return apply_filters(self.plugin_host,stage,self.adapter.view(sim),value)
+            capabilities={**self.plugin_host.provides().get('engine:capabilities',{})}
+            if hasattr(sim,'drive_model'):
+                model=getattr(sim,'_reset_model',sim.drive_model)
+                capabilities.update(active_engine=model,magnetic=model=='front_steer')
+            def eligible(name):
+                entry=self.plugin_host._entries.get(name.rsplit(':',1)[-1])
+                return not entry or (not entry['error'] and not compatibility(entry['raw'].get('requires',{}),capabilities))
+            return apply_filters(self.plugin_host,stage,self.adapter.view(sim),value,eligible)
 
     def emit(self, event, sim, *args):
         if not self.closed:
             with format_scope(self.formats):
-                self.plugin_host.emit(event,self.adapter.view(sim),*args)
+                capabilities=dict(self.plugin_host.provides().get('engine:capabilities',{}))
+                if hasattr(sim,'drive_model'):
+                    model=getattr(sim,'_reset_model',sim.drive_model)
+                    capabilities.update(active_engine=model,magnetic=model=='front_steer')
+                def eligible(plugin_id):
+                    entry=self.plugin_host._entries.get(plugin_id)
+                    return not entry or (not entry['error'] and not compatibility(entry['raw'].get('requires',{}),capabilities))
+                self.plugin_host.emit_filtered(event,eligible,self.adapter.view(sim),*args)
 
     def _sync_plugin_formats(self):
         desired = {key.split(':',1)[1]:value for key,value in self.plugin_host.provides().items()
                    if key.startswith('course.format:') and callable(value)}
-        with format_scope(self.formats):
-            for key in set(self._plugin_formats)-set(desired):unregister_format(key)
+        prepared={key:value for key,value in self.formats.items() if key not in self._plugin_formats}
+        accepted={}
+        with format_scope(prepared):
             for key,value in desired.items():
-                if self._plugin_formats.get(key) is not value:register_format(key,value)
-        self._plugin_formats = desired
+                try:
+                    register_format(key,value)
+                    accepted[key]=value
+                except ValueError as error:self.plugin_host._record('course.format:'+key,str(error))
+        self.formats.clear();self.formats.update(prepared)
+        self._plugin_formats = accepted
 
     def release_review(self, entry):
         package=entry[1]

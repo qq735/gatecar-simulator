@@ -191,6 +191,8 @@ def _code_record(raw, plugin_dir=None):
         raise ValueError('代码插件记录 ID 与清单不一致')
     display_name = raw['name'].strip() if 'plugin' in raw else name.strip()
     declaration = dict(id=identifier, name=name.strip(), version=version, entry=entry_rel)
+    host_contract.validate_permissions(plugin)
+    if 'permissions' in plugin:declaration['permissions']=list(plugin['permissions'])
     if 'requires' in plugin:
         requirements = plugin['requires']
         if not isinstance(requirements, dict):
@@ -198,7 +200,8 @@ def _code_record(raw, plugin_dir=None):
         if 'host' in requirements:
             required = requirements['host']
             host_contract._version_satisfies(host_contract.HOST_VERSION, required)
-            declaration['requires'] = {'host': required}
+        host_contract.validate_requirements(requirements)
+        declaration['requires'] = dict(requirements)
     return dict(schema=SCHEMA, id=identifier, name=display_name, kind='code', plugin=declaration)
 
 

@@ -12,6 +12,7 @@ from urllib.request import Request
 from .paths import BUILD_ROOT
 from .plugin_assistant import download_plugin, github_archive_url, opener
 from .plugin_host import HOST_VERSION, _version_satisfies
+from .capabilities import validate_requirements
 from .scenario_plugins import IDENTIFIER, normalize_import
 
 PREFIX = '/api/plugin-market/v1'
@@ -61,6 +62,9 @@ def validate_index(data):
                 or kind not in ('map', 'track', 'code') or not isinstance(versions, list) or not 1 <= len(versions) <= 20):
             raise ValueError('索引插件标识、类型或版本列表无效')
         metadata = {}
+        engines=row.get('engines',[])
+        validate_requirements({'engines':engines})
+        if engines:metadata['engines']=list(engines)
         for field, limit in [('description', 2000), ('author', 100), ('category', 40)]:
             value = row.get(field, '')
             if not isinstance(value, str) or len(value) > limit:

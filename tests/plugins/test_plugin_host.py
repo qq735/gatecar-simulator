@@ -36,7 +36,7 @@ def row(host, plugin_id):
 
 
 def test_host_version():
-    assert HOST_VERSION == '1.1'
+    assert HOST_VERSION == '1.2'
 
 
 def test_same_plugin_id_in_two_hosts_keeps_its_own_module(tmp_path):

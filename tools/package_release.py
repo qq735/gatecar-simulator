@@ -12,7 +12,8 @@ def package(output=None):
                 'requirements.txt','README.md','NOTICE.md','LICENSE','使用教程.html'}
     modules={'collision.py','controller_worker.py','demo_avoidance.py','differential.py','hardware_link.py',
              'replay_store.py','server.py','sim_replay.py','start.py','track.py','workspace_controller.py','example_controller.py'}
-    doc_names={'UNIFIED_APP.md','CODE_IMPORT.md','中文使用教程.md','RELEASE_NOTES.md'}
+    doc_names={'UNIFIED_APP.md','CODE_IMPORT.md','中文使用教程.md','RELEASE_NOTES.md','PLUGIN_DEVELOPMENT.md'}
+    tool_names={'tools/create_plugin.py'}
     asset_roots={'control_src','sdk','examples','web','gatecar_plugins','integrations'}
     asset_extensions={'.py','.c','.cpp','.h','.js','.css','.html','.json','.glb','.svg','.png','.jpg','.md','.txt'}
     files=set()
@@ -20,7 +21,7 @@ def package(output=None):
         if not name:continue
         relative=Path(name);parts=relative.parts;p=ROOT/relative
         if not p.is_file() or p.is_symlink():continue
-        allowed=name in root_names
+        allowed=name in root_names or name in tool_names
         if len(parts)>1 and parts[0] in asset_roots:
             allowed=p.suffix.lower() in asset_extensions or p.name.startswith('LICENSE')
         if parts[0]=='docs' and len(parts)==2:
