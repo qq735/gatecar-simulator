@@ -183,6 +183,7 @@ class Sensors:
         self.notice=''
         self._reconciling=False
         self._values={}
+        self._dirty=False
 
     def _offers(self):return self.runtime.kernel.root.services('sensor.')
 
@@ -226,6 +227,7 @@ class Sensors:
         self.session=session
         self._values={key:self._offers()[key]['value'] for key in {c['service'] for c in self.selection} if key in self._offers()}
         old.close()
+        self._dirty=False
 
     def configure(self,sim,chain):
         if not isinstance(chain,list) or len(chain)>16:raise ValueError('处理链须为最多 16 项的数组')
@@ -244,9 +246,9 @@ class Sensors:
         return self.describe()
 
     def reconcile(self,sim):
-        if self._reconciling or not self.selection:return
+        if self._reconciling or (not self.selection and not self._dirty):return
         offers=self._offers()
-        if all(c['service'] in offers and offers[c['service']]['value'] is self._values.get(c['service']) for c in self.selection):return
+        if not self._dirty and all(c['service'] in offers and offers[c['service']]['value'] is self._values.get(c['service']) for c in self.selection):return
         self._reconciling=True
         try:
             self.selection=[c for c in self.selection if c['service'] in offers]
@@ -258,6 +260,14 @@ class Sensors:
                 sim.stop()
                 self.notice='传感器处理链重建失败，仿真已停止：'+str(error)
         finally:self._reconciling=False
+
+    def prune_missing(self):
+        offers=self._offers()
+        remaining=[c for c in self.selection if c['service'] in offers]
+        if len(remaining)!=len(self.selection):
+            self.selection=remaining
+            self.session.close()
+            self._dirty=True
 
     def describe(self):
         engine=self.runtime.plugin_host.provides().get('engine:capabilities',{}).get('active_engine','differential')

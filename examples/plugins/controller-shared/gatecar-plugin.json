@@ -1,0 +1,5 @@
+{
+  "schema": "gatecar.plugin.v2", "id": "controller-shared", "name": "双车型基础循线算法",
+  "version": "1.0.0", "entry": "entry.py", "requires": {"kernel": ">=2.0.0"},
+  "provides": [{"name": "controller.shared", "version": "1.0.0"}], "inject": []
+}

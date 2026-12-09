@@ -1,0 +1,232 @@
+import hashlib
+import http.client
+from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
+import io
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import threading
+import time
+from urllib.parse import urlsplit
+from urllib.request import urlopen
+import zipfile
+
+import pytest
+
+from gatecar_updates.manager import API,Client,REPOSITORY,Updater,digest
+
+ROOT=Path(__file__).resolve().parents[2]
+
+
+@pytest.fixture
+def remote():
+    data=io.BytesIO()
+    with zipfile.ZipFile(data,'w') as archive:archive.writestr('readme.txt',os.urandom(2*1024*1024))
+    payload=data.getvalue()
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self,*args):pass
+        def do_GET(self):
+            if self.path=='/latest':body=json.dumps(self.server.release).encode()
+            elif self.path.endswith('.sha256'):body=self.server.checksum
+            else:body=self.server.payload
+            self.send_response(200);self.send_header('Content-Length',str(len(body)));self.end_headers()
+            try:
+                for offset in range(0,len(body),16384):
+                    self.wfile.write(body[offset:offset+16384]);self.wfile.flush()
+                    if self.server.slow and len(body)>4096:time.sleep(.01)
+            except (BrokenPipeError,ConnectionResetError):pass
+    server=ThreadingHTTPServer(('127.0.0.1',0),Handler);server.slow=False;server.payload=payload
+    filename='gatecar-simulator.zip'
+    server.checksum=(hashlib.sha256(payload).hexdigest()+'  '+filename+'\n').encode()
+    tag='v1.3.1'
+    server.release=dict(tag_name=tag,html_url='https://github.com/'+REPOSITORY+'/releases/tag/'+tag,
+                        body='更新说明',draft=False,prerelease=False,assets=[
+                            dict(name=name,size=size,state='uploaded',browser_download_url='https://github.com/'+REPOSITORY+'/releases/download/'+tag+'/'+name)
+                            for name,size in [(filename,len(payload)),('gatecar-simulator.sha256',len(server.checksum))]])
+    class LocalClient(Client):
+        # Real HTTP streaming, served locally; the production repository URLs
+        # and release-origin validation are still exercised unchanged.
+        def open(self,url):
+            path='/latest' if url==API else '/'+urlsplit(url).path.rsplit('/',1)[-1]
+            return urlopen('http://127.0.0.1:'+str(server.server_port)+path,timeout=5)
+    thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
+    try:yield server,LocalClient()
+    finally:server.shutdown();server.server_close();thread.join(5)
+
+
+def finish(updater):
+    updater.thread.join(10)
+    assert not updater.thread.is_alive()
+    return updater.status()
+
+
+def test_release_check_download_checksum_and_settings_roundtrip(remote,tmp_path):
+    server,client=remote
+    with_update=Updater(tmp_path,client=client,current='1.3.0',desktop=False)
+    with_update.check();assert finish(with_update)['status']=='available'
+    with_update.download();state=finish(with_update)
+    assert state['status']=='ready' and state['downloaded']==len(server.payload)
+    ready=with_update.file()
+    assert ready['path'].read_bytes()==server.payload
+    assert ready['sha256']==hashlib.sha256(server.payload).hexdigest()
+    with_update.settings(True)
+    assert Updater(tmp_path,client=client).status()['auto_check']
+    with pytest.raises(ValueError,match='源码'):with_update.install()
+    with_update.close()
+
+
+def test_current_release_does_not_offer_download(remote,tmp_path):
+    server,client=remote
+    updater=Updater(tmp_path,client=client,current='1.3.1',desktop=False)
+    updater.check();assert finish(updater)['status']=='current'
+    with pytest.raises(ValueError):updater.download()
+    assert not updater.cache.exists()
+
+
+@pytest.mark.parametrize('problem',['hash','truncated','origin','prerelease','missing'])
+def test_failures_keep_old_program_and_can_retry(remote,tmp_path,problem):
+    server,client=remote
+    old=tmp_path/'GateCar.exe';old.write_bytes(b'old app')
+    if problem=='origin':server.release['assets'][0]['browser_download_url']='https://evil.example/GateCar.exe'
+    if problem=='prerelease':server.release['prerelease']=True
+    if problem=='missing':server.release['assets']=[]
+    updater=Updater(tmp_path/'profile',client=client,desktop=False)
+    updater.check();state=finish(updater)
+    if problem in ('hash','truncated'):
+        assert state['status']=='available'
+        if problem=='hash':server.checksum=b'0'*64+b'  gatecar-simulator.zip\n'
+        else:server.payload=server.payload[:-100]
+        updater.download();state=finish(updater)
+    assert state['status']=='error'
+    assert old.read_bytes()==b'old app' and updater.ready is None
+    assert not list(updater.cache.rglob('*.part'))
+
+
+def test_cancel_download_cleans_partial_and_retry_succeeds(remote,tmp_path):
+    server,client=remote
+    updater=Updater(tmp_path,client=client,desktop=False)
+    updater.check();finish(updater);server.slow=True
+    updater.download()
+    deadline=time.monotonic()+5
+    while updater.status()['downloaded']==0 and time.monotonic()<deadline:time.sleep(.02)
+    updater.cancel();assert finish(updater)['status']=='cancelled'
+    assert not list(updater.cache.rglob('*.part')) and updater.ready is None
+    server.slow=False;updater.download();assert finish(updater)['status']=='ready'
+
+
+def test_cache_tampering_is_rejected_before_file_or_install(remote,tmp_path):
+    server,client=remote
+    updater=Updater(tmp_path,client=client,desktop=False)
+    updater.check();finish(updater);updater.download();finish(updater)
+    updater.file()['path'].write_bytes(b'changed')
+    with pytest.raises(ValueError,match='缓存'):updater.file()
+
+
+def test_network_error_is_reported_without_touching_existing_data(remote,tmp_path):
+    server,client=remote
+    updater=Updater(tmp_path,client=client,desktop=False)
+    server.shutdown()
+    server.server_close()
+    updater.check();assert finish(updater)['status']=='error'
+    assert not updater.cache.exists()
+
+
+def test_application_http_update_download_and_origin_guard(remote,tmp_path):
+    from threewheel.server import Server
+    from track import Track
+    server,client=remote
+    with Server(('127.0.0.1',0),Track(ROOT/'threewheel/data/course.json'),unified=True,plugin_dir=tmp_path/'profile') as app:
+        app.plugins.updater.client=client
+        thread=threading.Thread(target=app.serve_forever,daemon=True);thread.start()
+        def request(path,body=None,headers=None):
+            connection=http.client.HTTPConnection('127.0.0.1',app.server_port,timeout=10)
+            connection.request('GET' if body is None else 'POST',path,None if body is None else json.dumps(body),
+                               {'Content-Type':'application/json',**(headers or {})})
+            response=connection.getresponse();raw=response.read();status=response.status;connection.close()
+            return status,raw
+        try:
+            assert request('/api/plugin-updates/check',{})[0]==200
+            finish(app.plugins.updater)
+            assert request('/api/plugin-updates/download',{})[0]==200
+            assert finish(app.plugins.updater)['status']=='ready'
+            status,raw=request('/api/plugin-updates/file')
+            assert status==200 and raw==server.payload
+            assert request('/api/plugin-updates/download',{'url':'https://evil.example'})[0]==400
+            assert request('/api/plugin-updates',headers={'Host':'evil.example'})[0]==403
+            assert request('/api/plugin-updates/install',{},headers={'Origin':'https://evil.example'})[0]==403
+            assert request('/api/plugin-updates/settings',{'auto_check':True})[0]==200
+            assert app.plugins.updater.status()['auto_check']
+        finally:app.shutdown();thread.join(5)
+
+
+@pytest.mark.skipif(os.name!='nt',reason='Windows installer helper')
+@pytest.mark.parametrize('mode',['healthy','exit','hang','parent-timeout'])
+def test_windows_helper_real_replace_health_and_rollback(tmp_path,mode):
+    healthy=mode=='healthy'
+    from workspace_controller import find_compiler
+    compiler=find_compiler()
+    if not compiler:pytest.skip('C compiler unavailable')
+    work=tmp_path/'path with spaces';work.mkdir()
+    def build(name,release,health):
+        source=work/(name+'.c');exe=work/(name+'.exe')
+        source.write_text('''#include <windows.h>
+#include <stdio.h>
+#include <string.h>
+int main(int argc,char** argv) {
+ for(int i=1;i+1<argc;i++) if(strcmp(argv[i],"--update-health")==0) {
+  '''+('FILE* f=fopen(argv[i+1],"wb");if(!f)return 5;fprintf(f,"{\\"ok\\":true,\\"version\\":\\"'+release+'\\"}");fclose(f);Sleep(2500);return 0;' if health=='healthy' else ('Sleep(10000);return 0;' if health=='hang' else 'return 3;'))+'''
+ }
+ '''+('Sleep(8000);' if health=='parent-hang' else 'Sleep(400);')+'''return 0;
+}
+''',encoding='utf-8')
+        subprocess.run([compiler,str(source),'-mwindows','-o',str(exe)],check=True,capture_output=True)
+        return exe
+    old=build('old','1.3.0','parent-hang' if mode=='parent-timeout' else 'healthy')
+    package=build('new','1.3.1',mode)
+    target=work/'GateCar.exe';shutil.copy2(old,target)
+    old_hash=digest(target);new_hash=digest(package)
+    data=work/'GateCar-data';data.mkdir();(data/'user-config.json').write_text('keep me')
+    parent=subprocess.Popen([str(target)],creationflags=subprocess.CREATE_NO_WINDOW)
+    result=work/'result.json';marker=work/'prepared.json';health=work/'health.json'
+    command=['powershell.exe','-NoProfile','-ExecutionPolicy','Bypass','-File',str(ROOT/'gatecar_updates/install.ps1'),
+             '-Target',str(target),'-Package',str(package),'-ExpectedHash',new_hash,'-ExpectedCurrentHash',old_hash,
+             '-ParentPid',str(parent.pid),'-Version','1.3.1','-DataDir',str(data),'-PreparedPath',str(marker),
+             '-HealthPath',str(health),'-ResultPath',str(result),'-HealthTimeoutSeconds','5']
+    if mode=='parent-timeout':command+=['-ParentWaitMilliseconds','500']
+    helper=subprocess.Popen(command,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,creationflags=subprocess.CREATE_NO_WINDOW)
+    stdout,stderr=helper.communicate(timeout=20)
+    assert result.exists(),stdout+stderr
+    recorded=json.loads(result.read_text(encoding='utf-8-sig'))
+    assert recorded['status']==('installed' if healthy else 'error' if mode=='parent-timeout' else 'rolled-back'),recorded
+    assert digest(target)==(new_hash if healthy else old_hash)
+    assert (data/'user-config.json').read_text()=='keep me'
+    assert marker.exists() and not (work/'.GateCar-update.lock').exists()
+    if healthy:assert Path(recorded['backup']).is_file() and digest(recorded['backup'])==old_hash
+    if mode=='parent-timeout':
+        assert parent.poll() is None
+        updater=Updater(work/'profile',desktop=True)
+        updater.cache.mkdir(parents=True)
+        shutil.copy2(result,updater.cache/'last-install.json')
+        updater.state['status']='installing';updater.installer_process=helper;updater.install_token=recorded['token']
+        assert updater.status()['status']=='ready'
+        assert 'did not exit' in updater.status()['error']
+        parent.terminate()
+    parent.wait(timeout=5)
+
+
+def test_prepare_cleanup_only_removes_its_own_lock_and_stage(tmp_path):
+    process=subprocess.Popen([sys.executable,'-c','pass'],creationflags=subprocess.CREATE_NO_WINDOW if os.name=='nt' else 0);process.wait(timeout=5)
+    target=tmp_path/'GateCar.exe';target.write_bytes(b'original')
+    token='a'*32;stage=tmp_path/('.GateCar-update-'+token+'.exe');stage.write_bytes(b'stage')
+    backup=tmp_path/'GateCar.exe.backup-keep';backup.write_bytes(b'backup')
+    lock=tmp_path/'.GateCar-update.lock'
+    lock.write_text(json.dumps(dict(pid=process.pid+1,token=token)))
+    Updater._discard_preparation(process,target,token)
+    assert lock.exists() and stage.exists()
+    lock.write_text(json.dumps(dict(pid=process.pid,token=token)))
+    Updater._discard_preparation(process,target,token)
+    assert not lock.exists() and not stage.exists()
+    assert target.read_bytes()==b'original' and backup.read_bytes()==b'backup'

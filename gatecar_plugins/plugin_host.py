@@ -10,7 +10,7 @@ from collections import deque
 from pathlib import Path
 from .capabilities import compatibility, validate_requirements
 
-HOST_VERSION = '1.2'
+from gatecar_version import VERSION as HOST_VERSION
 SCHEMA = 'gatecar.plugin.v1'
 MANIFEST_FILE = 'gatecar-plugin.json'
 STATE_FILE = 'plugins-state.json'

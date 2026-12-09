@@ -10,6 +10,7 @@ import zipfile
 import numpy as np
 from .plugin_sensors import SensorBridge
 from gatecar_plugins.sensors import SensorError
+from gatecar_plugins.controllers import ControllerCompatibilityError
 
 DT=.005
 TERMINAL={'completed','stopped','collision','timeout','off_track'}
@@ -37,6 +38,10 @@ class UnifiedAdapter:
         if not isinstance(data,dict) or any(not isinstance(f,dict) or f.get('kind') not in supported for f in data.get('features',[])):
             raise ValueError('V2 场地包含不支持的场景元素')
         return prepare_scene(data,gate_posts=True)
+
+    def prepare_controller(self,sim,spec,params,model,info):
+        from integrations.plugin_controllers import prepare
+        return prepare(sim,spec,params,model,info)
 
 
 class PluginView:
@@ -256,14 +261,23 @@ class UnifiedSimulator:
         previous=self.__dict__.copy()
         differential=self.differential.__dict__.copy()
         legacy=self.legacy.__dict__.copy() if self.legacy else None
+        runtime=self.runtime
+        if runtime:runtime._reset_depth+=1
         self._reset_model=(updates or {}).get('drive_model',self.drive_model)
         try:
             result=self._reset(updates)
             candidate=self.__dict__.pop('_sensor_candidate',None)
             if candidate is not None:self.runtime.sensors.commit(candidate)
+            controller=self.__dict__.pop('_controller_candidate',None)
+            if controller is not None:self.runtime.controllers.commit(self,controller)
+            if self.__dict__.pop('_controller_drop_on_commit',False):
+                self.runtime.controllers.forget(self)
+                self.runtime.controllers.notice='已切换车型；不兼容的控制器选择已清除。'
             self.sensor_bridge=SensorBridge(self)
             return result
         except Exception:
+            controller=self.__dict__.pop('_controller_candidate',None)
+            if controller is not None:controller.close()
             candidate=self.__dict__.pop('_sensor_candidate',None)
             if candidate is not None:candidate.close()
             controller_failure=self.__dict__.get('_controller_reset_failure')
@@ -280,6 +294,10 @@ class UnifiedSimulator:
         finally:
             self.__dict__.pop('_reset_model',None)
             self.__dict__.pop('_controller_reset_failure',None)
+            self.__dict__.pop('_controller_drop_on_commit',None)
+            if runtime:
+                runtime._reset_depth-=1
+                if not runtime._reset_depth and runtime._host_pending:runtime._host_changed()
 
     def _filtered_track(self,data):
         from copy import deepcopy
@@ -296,6 +314,11 @@ class UnifiedSimulator:
         if self.runtime and self.runtime._scene_recovery:
             cfg.update(legacy_settings={},legacy_course='room',gate_mode='all',mode='demo')
         model=cfg['drive_model']
+        if self.runtime and self.runtime.controllers.selection and not self.runtime.controllers.suspended:
+            try:self._controller_candidate=self.runtime.controllers.prepare(self,model)
+            except ControllerCompatibilityError:
+                if model==self.drive_model or cfg['mode']=='user_code':raise
+                self._controller_drop_on_commit=True
         if self.runtime:self._sensor_candidate=self.runtime.sensors.prepare(model,cfg['seed'])
         if self.runtime and not self.runtime._scene_recovery and model!=self.drive_model:
             self.runtime.scenes.check_model(model)
@@ -307,6 +330,12 @@ class UnifiedSimulator:
             self.differential.world=CollisionWorld(track.room,track.features)
             self.differential._bricks=self.differential.world.bricks
             native={k:cfg[k] for k in self.differential.config}
+            controller=self.__dict__.get('_controller_candidate')
+            if controller is not None:
+                controller.replaced=self.differential.controller
+                self.differential.controller=controller.controller
+                self.differential.workspace_active=controller.workspace
+                self.differential.import_info=controller.info
             self.differential.reset(native)
             cfg.update(self.differential.config)
             self.track=self.differential.track
@@ -343,9 +372,14 @@ class UnifiedSimulator:
                 track=self._filtered_track(data)
                 override=TrackCourse(track)
             self.legacy.course_override=override
+            controller=self.__dict__.get('_controller_candidate')
+            if controller is not None:
+                controller.replaced=self.legacy.user_controller
+                self.legacy.user_controller=controller.controller
             try:self.legacy.reset(native)
             except Exception as error:
-                if native['controller']=='user_code':self._controller_reset_failure=str(error) or type(error).__name__
+                if native['controller']=='user_code' and not self.__dict__.get('_controller_candidate'):
+                    self._controller_reset_failure=str(error) or type(error).__name__
                 raise
             cfg.update(wheelbase_m=self.legacy.cfg['wheelbase'],track_width_m=self.legacy.cfg['track_width'],
                        seed=self.legacy.cfg['seed'],counts_per_m=self.legacy.cfg['counts_per_m'],
@@ -385,6 +419,11 @@ class UnifiedSimulator:
                                           'front_wheel_diameter_m','counts_per_m','max_wheel_speed_m_s')}
 
     def run_workspace(self,files,updates):
+        if self.runtime:
+            with self.runtime.controllers.manual_import(self):return self._run_workspace(files,updates)
+        return self._run_workspace(files,updates)
+
+    def _run_workspace(self,files,updates):
         cfg=self._config(updates)
         if cfg['drive_model']!=self.drive_model:self.reset({**cfg,'mode':'demo'})
         if self.drive_model=='differential':
@@ -410,6 +449,11 @@ class UnifiedSimulator:
         return {'state':self.snapshot(),'diagnostics':result.get('diagnostics','')}
 
     def import_python(self,filename,source):
+        if self.runtime:
+            with self.runtime.controllers.manual_import(self):return self._import_python(filename,source)
+        return self._import_python(filename,source)
+
+    def _import_python(self,filename,source):
         session=self.runtime.sensors.prepare(self.drive_model,self.config['seed']) if self.runtime else None
         try:
             if self.drive_model=='differential':
@@ -426,6 +470,20 @@ class UnifiedSimulator:
         if session is not None:self.runtime.sensors.commit(session)
         self.sensor_bridge=SensorBridge(self)
         self._frame_id=0;self._frame_new=False;self._last_pixels=None
+
+    def release_plugin_controller(self,prepared):
+        prepared.close()
+        if self.differential.controller is prepared.controller:
+            self.differential.controller=None
+            self.differential.workspace_active=False
+            self.differential.import_info=None
+        if self.legacy and self.legacy.user_controller is prepared.controller:self.legacy.user_controller=None
+
+    def stop_plugin_controller(self):
+        self.config['mode']='demo'
+        self.differential.config['mode']='demo'
+        if self.legacy:self.legacy.cfg['controller']='route_demo'
+        return self.stop()
 
     def camera_filter(self,sim,frame,valid,error):
         if self.runtime and self.runtime.has_filter('camera'):

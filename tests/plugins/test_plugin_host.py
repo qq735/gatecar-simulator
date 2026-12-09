@@ -36,7 +36,8 @@ def row(host, plugin_id):
 
 
 def test_host_version():
-    assert HOST_VERSION == '1.2'
+    from gatecar_version import VERSION
+    assert HOST_VERSION == VERSION
 
 
 def test_same_plugin_id_in_two_hosts_keeps_its_own_module(tmp_path):

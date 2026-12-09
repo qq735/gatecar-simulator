@@ -1,12 +1,14 @@
 # GateCar Simulator
 
+新增：[控制器插件](docs/CONTROLLER_PLUGINS.md) 与 [应用内正式版本更新](docs/APP_UPDATES.md)。场地、传感器、控制算法可组合，Windows 更新保留数据与旧 EXE 备份。
+
 源码新增：[传感器处理插件](docs/SENSOR_PLUGINS.md)，支持相机延迟/丢帧和陀螺仪噪声、排序配置、诊断与回放元数据。
 
 源码新增：[V2 场地插件开发与双车型加载](docs/SCENE_PLUGINS.md)，含完整示例、场地模板、兼容检查与停用恢复。
 
 智能车软件在环仿真，统一支持三轮差速与舵机转向 / 电磁门两种车型，提供 3D 赛道、Python / C / C++ 控制代码接入、插件市场、实车调试和发车回放。
 
-**当前正式版：[v1.2.1](https://github.com/qq735/gatecar-simulator/releases/tag/v1.2.1)** · [下载 Windows EXE](https://github.com/qq735/gatecar-simulator/releases/latest/download/GateCar.exe) · [下载跨平台源码包](https://github.com/qq735/gatecar-simulator/releases/latest/download/gatecar-simulator.zip) · [版本说明](docs/RELEASE_NOTES.md)
+**当前正式版：[v1.3.0](https://github.com/qq735/gatecar-simulator/releases/tag/v1.3.0)** · [下载 Windows EXE](https://github.com/qq735/gatecar-simulator/releases/latest/download/GateCar.exe) · [下载跨平台源码包](https://github.com/qq735/gatecar-simulator/releases/latest/download/gatecar-simulator.zip) · [版本说明](docs/RELEASE_NOTES.md)
 
 ![三轮车仿真与发车回放：3D 房间赛道、相机画面和行驶轨迹](docs/threewheel-preview.png)
 
@@ -59,7 +61,7 @@ Windows 也可用源码启动：安装 Python 时勾选 **Add Python to PATH**�
 
 构建步骤、数据存储位置和完整插件兼容范围见 [统一 APP 与模块接入](docs/UNIFIED_APP.md)。三轮车型说明见 [三轮版说明](threewheel/README.md)，参与修改见 [参与开发](CONTRIBUTING.md)。
 
-V2 服务插件与作用域微内核属于当前源码更新，既有 v1.2.1 发布附件尚未包含；契约、兼容范围和示例见 [微内核指南](docs/PLUGIN_KERNEL.md)。
+v1.3.0 包含 V2 服务插件与作用域微内核；契约、兼容范围和示例见 [微内核指南](docs/PLUGIN_KERNEL.md)。
 
 ## 原版模型和接口参考
 
@@ -132,7 +134,7 @@ C/C++入口是`gatecar_reset()`和`gatecar_step()`，结构体及声明见[sdk/g
 
 ## 测试和发布
 
-v1.2.1 的发布流程已通过 Windows、Ubuntu、macOS 上两种车型与插件的自动测试，并完成 Windows EXE 构建和验证。检查记录见 [发布工作流](https://github.com/qq735/gatecar-simulator/actions/runs/48108670553)；该结果不代表实车联调完成。
+正式发布前在 Windows、Ubuntu、macOS 运行两种车型与插件测试，并构建和验证 Windows EXE。记录见 [发布工作流](https://github.com/qq735/gatecar-simulator/actions/workflows/release.yml)；软件在环结果不代表实车联调完成。
 
 以下命令供仓库开发者运行（需安装 `requirements.txt` 和 pytest）：
 

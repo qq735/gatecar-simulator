@@ -1,12 +1,15 @@
 import { createExtensionUI } from './plugin-extension-ui.js';
 import { renderSensors } from './sensor-pipeline-ui.js';
+import { renderControllers } from './controller-ui.js';
+import { createUpdateUI } from './update-ui.js';
 
 export function createPluginUI(options) {
   const {api,refresh,mutate=task=>task()}=options;
   const extensions=createExtensionUI({...options,getState:()=>api('/api/plugin-state')});
+  const updates=createUpdateUI(api);
   const root=document.getElementById('pluginList'),status=document.getElementById('pluginStatus');
   async function reload(){
-    const [host,library,scenes,sensors]=await Promise.all([api('/api/plugins/host/v1'),api('/api/scenario-library'),api('/api/plugin-scenes'),api('/api/plugin-sensors')]);
+    const [host,library,scenes,sensors,controllers]=await Promise.all([api('/api/plugins/host/v1'),api('/api/scenario-library'),api('/api/plugin-scenes'),api('/api/plugin-sensors'),api('/api/plugin-controllers')]);
     root.replaceChildren();
     const rows=host.plugins||[];
     for(const item of rows){
@@ -37,6 +40,8 @@ export function createPluginUI(options) {
     status.textContent=rows.length?'已安装 '+rows.length+' 个代码插件':'从插件市场安装 ZIP 或本机目录。';
     if(scenes.notice)status.textContent+=' '+scenes.notice;
     renderSensors(root,sensors,act,api,refresh);
+    renderControllers(root,controllers,act,api,refresh);
+    root.append(updates.element);await updates.refresh();
     await extensions.refresh();
   }
   async function act(fn){try{await mutate(async()=>{await fn();await reload();});}catch(error){status.textContent=error.message;}}

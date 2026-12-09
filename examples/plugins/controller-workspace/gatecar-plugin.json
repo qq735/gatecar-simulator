@@ -1,0 +1,5 @@
+{
+  "schema": "gatecar.plugin.v2", "id": "controller-workspace", "name": "C 双车型基础循线",
+  "version": "1.0.0", "entry": "entry.py", "requires": {"kernel": ">=2.0.0"},
+  "provides": [{"name": "controller.workspace", "version": "1.0.0"}], "inject": []
+}
