@@ -102,6 +102,7 @@ def test_composed_layout_and_canvas_labels(name, width, height, tmp_path):
                 page=context.new_page()
                 errors=[]
                 page.on('pageerror',lambda error:errors.append(str(error)))
+                page.on('requestfailed',lambda request:errors.append(request.url+': '+str(request.failure)))
                 page.on('console',lambda message:errors.append(message.text) if message.type=='error' else None)
                 page.add_init_script(CANVAS_PROBE)
                 page.goto(host.endpoint)

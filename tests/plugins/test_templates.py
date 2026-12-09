@@ -1,5 +1,6 @@
 import http.client
 import json
+import os
 from pathlib import Path
 import socket
 from urllib.parse import urlsplit
@@ -67,4 +68,6 @@ def test_generated_v2_templates_run_in_real_application(tmp_path, kind):
     if host is not None:
         assert not host.thread.is_alive()
         with socket.socket() as probe:
+            if os.name != 'nt':
+                probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             probe.bind(('127.0.0.1',endpoint.port))

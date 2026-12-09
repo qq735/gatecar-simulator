@@ -81,8 +81,9 @@ def test_replacement_session_with_public_contract_runs_official_commands_and_htt
         assert app.kernel.root.get('storage.documents').get('replacement-check')['implementation'] == label
 
 
-WORKER = '''import concurrent.futures,http.client,json,os,socket,sys,threading,time
+WORKER = '''import concurrent.futures,faulthandler,http.client,json,os,socket,sys,threading,time
 from pathlib import Path
+faulthandler.dump_traceback_later(12)
 sys.path.insert(0,ROOT)
 from gatecar_plugins.assembly import Application
 def request(endpoint,path,body=None):
@@ -138,6 +139,7 @@ with socket.socket() as probe:
     if os.name != 'nt':probe.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1)
     probe.bind(('127.0.0.1',port))
 print(json.dumps({'scenario':sys.argv[2],'released':True}))
+faulthandler.cancel_dump_traceback_later()
 '''
 
 
