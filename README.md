@@ -63,7 +63,7 @@ Windows 也可用源码启动：安装 Python 时勾选 **Add Python to PATH**�
 
 启动入口加载 JSON 配置，由装配器选择插件包、服务提供者与参数。桌面版、浏览器版和无界面版使用同一微内核，通过不同插件组合产生。
 
-![GateCar v1.4.0 配置装配与服务插件架构](docs/architecture-v1.4.0.svg)
+![GateCar v1.4.0 配置装配与服务插件架构](docs/architecture-v1.4.0.png)
 
 <details>
 <summary>查看 Mermaid 结构图源码</summary>
