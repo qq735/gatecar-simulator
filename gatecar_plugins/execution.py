@@ -4,7 +4,7 @@ No hook wraps physical advancement. A takeover replaces only a controller's
 command; final validation and engine collision constraints always remain downstream.
 """
 from collections import deque
-from copy import deepcopy
+from ._data_copy import deepcopy
 from dataclasses import dataclass
 import inspect
 import threading

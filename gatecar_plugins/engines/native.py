@@ -3,7 +3,7 @@
 Legacy UI compatibility lives in legacy_app, not in the application facade.
 Each installed package binds one model; a consumer never dispatches on model IDs.
 """
-from copy import deepcopy
+from .._data_copy import deepcopy
 import base64
 import math
 from pathlib import Path
@@ -12,7 +12,12 @@ import sys
 from gatecar_plugins.simulation_contracts import EngineDefinition
 
 
+_JSON_SCALARS = frozenset((type(None), bool, int, float, str))
+
+
 def json_value(value):
+    if type(value) in _JSON_SCALARS:
+        return value
     if isinstance(value, dict):
         return {key: json_value(item) for key, item in value.items()}
     if isinstance(value, (tuple, list, bytes)):

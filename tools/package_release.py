@@ -46,7 +46,7 @@ def package(output=None):
             files.add(p)
     # Do not silently publish a source release missing a newly added package or
     # configuration merely because it was never added to version control.
-    required={'gatecar_plugins/assembly.py','gatecar_plugins/session.py','gatecar_plugins/simulation_contracts.py',
+    required={'gatecar_plugins/assembly.py','gatecar_plugins/session.py','gatecar_plugins/_data_copy.py','gatecar_plugins/simulation_contracts.py',
               'gatecar_plugins/application_commands.py','gatecar_plugins/transport.py','gatecar_plugins/ui.py',
               'gatecar_plugins/builtin_services.py','gatecar_plugins/execution.py','gatecar_plugins/workbench.py','gatecar_plugins/workbench_plugins.py','gatecar_plugins/web/workbench-bridge.js','gatecar_plugins/web/workbench-heartbeat.js',
               'examples/desktop.json','examples/browser.json','examples/headless-minimal.json',

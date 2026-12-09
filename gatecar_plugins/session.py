@@ -1,5 +1,5 @@
 """Serialized simulation cycles, independent of rendering and transport."""
-from copy import deepcopy
+from ._data_copy import deepcopy
 import json
 import threading
 import time
