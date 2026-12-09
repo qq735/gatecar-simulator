@@ -1,0 +1,5 @@
+{
+  "schema": "gatecar.plugin.v2", "id": "gyro-noise", "name": "陀螺仪偏置与噪声",
+  "version": "1.0.0", "entry": "entry.py", "requires": {"kernel": ">=2.0.0"},
+  "provides": [{"name": "sensor.gyro-noise", "version": "1.0.0"}], "inject": []
+}

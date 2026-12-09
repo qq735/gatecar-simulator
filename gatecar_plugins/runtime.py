@@ -17,6 +17,7 @@ from .capabilities import compatibility
 from gatecar_kernel import Kernel
 from .v2 import PluginHosts
 from .scenes import Scenes
+from .sensors import Sensors
 
 WEB = Path(__file__).resolve().parent / 'web'
 ASSETS = {'/plugins/' + path.name: path for path in WEB.iterdir() if path.is_file()}
@@ -49,12 +50,14 @@ class PluginRuntime:
                 raise
             self._sync_plugin_formats()
         self.scenes = Scenes(self)
+        self.sensors = Sensors(self)
         self.plugin_host.on_change = self._host_changed
 
     def _host_changed(self):
         get_sim = getattr(self.adapter, 'get_sim', None)
         if callable(get_sim):
             self.scenes.reconcile(get_sim(None))
+            self.sensors.reconcile(get_sim(None))
 
     def handle(self, handler, method):
         path = urlsplit(handler.path).path
@@ -143,6 +146,7 @@ class PluginRuntime:
     def close(self):
         with self.lock:
             if self.closed:return
+            self.sensors.session.close()
             with format_scope(self.formats):
                 self.plugin_host.close()
                 self._sync_plugin_formats()

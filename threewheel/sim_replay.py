@@ -25,7 +25,8 @@ class SimulationReplay:
                     'native_c':'原版 C 控制器','sensor_reference':'磁传感器参考'}[sim.config['mode']]
             self.run = self.store.begin('simulation', '仿真 · ' + mode,
                                         {'track': sim.track.data.get('title', ''), 'map_sha256': sim.track.source_map_sha256,
-                                         'config': dict(sim.config), 'collision_test': sim.collision_test})
+                                         'config': dict(sim.config), 'collision_test': sim.collision_test,
+                                         'sensor_pipeline': sim.runtime.sensors.session.metadata() if getattr(sim,'runtime',None) else []})
             self.origin = (sim.x, sim.y, sim.yaw)
             self.odometry = EncoderGyroOdometry(track_width_m=sim.config['track_width_m'])
             self.sample(0., 0., 0., 0.)

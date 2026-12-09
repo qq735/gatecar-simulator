@@ -1,0 +1,5 @@
+{
+  "schema": "gatecar.plugin.v2", "id": "camera-delay", "name": "相机延迟与丢帧",
+  "version": "1.0.0", "entry": "entry.py", "requires": {"kernel": ">=2.0.0"},
+  "provides": [{"name": "sensor.camera-delay", "version": "1.0.0"}], "inject": []
+}

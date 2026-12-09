@@ -8,6 +8,8 @@ from pathlib import Path
 import zipfile
 
 import numpy as np
+from .plugin_sensors import SensorBridge
+from gatecar_plugins.sensors import SensorError
 
 DT=.005
 TERMINAL={'completed','stopped','collision','timeout','off_track'}
@@ -69,17 +71,19 @@ class LegacyWorkspace:
         frame=gray[np.ix_((np.arange(120)*60//120),(np.arange(188)*80//188))].tobytes()
         new=bool(sensors['frame_new'])
         if new:
-            owner._frame_id+=1;owner._last_pixels=frame
+            camera=owner.sensor_bridge.last_camera
+            owner._frame_id=camera['sample_id'] if owner.sensor_bridge.active('camera') and camera else owner._frame_id+1
+            owner._last_pixels=frame
         inputs={key:sensors.get(key,0) for key in ('dt_s','time_s','wheelbase_m','track_width_m',
             'counts_per_m','motor_max_speed_m_s','speed_scale','adc_zero','mag_min_sum',
             'adc_l','adc_r','wheel_l','wheel_r','visual_error_deg','frame_new','line_valid','gap_hint','arm','kill')}
         inputs.update(gyro_z_deg_s=-sensors['gyro_z_deg_s'],differential=0,
-                      frame_id=owner._frame_id,frame_time_s=owner.time,camera_gray=frame if new else None)
+                      frame_id=owner._frame_id,frame_time_s=owner.camera_capture_time_s,camera_gray=frame if new else None)
         result=self.controller.step(inputs)
         vision=result.get('vision')
         if vision and 'image_rgb' in vision:
             vision={**vision,'image_rgb':base64.b64encode(vision['image_rgb']).decode('ascii')}
-        owner._vision=dict(width=188,height=120,frame_id=owner._frame_id,capture_time_s=owner.time,
+        owner._vision=dict(width=188,height=120,frame_id=owner._frame_id,capture_time_s=owner.camera_capture_time_s,
                            raw=base64.b64encode(frame).decode('ascii'),debug=vision,preview_raw=None)
         return result
 
@@ -92,6 +96,7 @@ class UnifiedSimulator:
         self.differential._owner=self
         self.differential.plugin_bridge=self
         self.legacy=None;self.runtime=None
+        self.sensor_bridge=SensorBridge(self)
         self.drive_model='differential'
         self.config={**self.differential.config,'drive_model':'differential',
                      'legacy_course':'room','gate_mode':'all','penalty_seconds':0.,'legacy_settings':{}}
@@ -140,7 +145,11 @@ class UnifiedSimulator:
     @property
     def camera_frame_new(self):return self.differential.camera_frame_new if self.drive_model=='differential' else self._frame_new
     @property
-    def camera_capture_time_s(self):return self.differential.camera_capture_time_s if self.drive_model=='differential' else self.time
+    def camera_capture_time_s(self):
+        if self.drive_model=='differential':return self.differential.camera_capture_time_s
+        camera=self.sensor_bridge.last_camera
+        if self.sensor_bridge.active('camera'):return camera['sampled_at_s'] if camera else 0.
+        return self.time
     @property
     def workspace_vision(self):return self.differential.workspace_vision if self.drive_model=='differential' else self._vision
     @property
@@ -176,6 +185,9 @@ class UnifiedSimulator:
                 frame=self._apply('camera',{**frame,'mask':mask.astype(np.uint8).tolist()})
                 mask=np.asarray(frame['mask'],dtype=float)
                 if mask.shape!=(60,80) or not np.isfinite(mask).all():raise ValueError('相机插件须返回60×80有限灰度数组')
+                if self.sensor_bridge.active('camera'):
+                    self.sensor_bridge.camera_source_id+=1
+                    frame={**frame,'_sensor_id':self.sensor_bridge.camera_source_id,'_sensor_time':self.legacy.time}
                 self.legacy.camera_queue[-1]=(due,{**frame,'mask':np.clip(mask,0,255).astype(np.uint8).reshape(-1).tolist()})
         self.legacy.capture_camera=camera
 
@@ -190,7 +202,11 @@ class UnifiedSimulator:
         self._frame_new=bool(value.get('frame_new'))
         noise=self.config['gyro_noise_deg_s']
         if noise:value={**value,'gyro_z':value['gyro_z']+self.legacy.rng.normal(0,noise)}
-        return self._apply('sensors',value)
+        value=self._apply('sensors',value)
+        if self.sensor_bridge.active('gyro') or self.sensor_bridge.active('camera'):
+            value=self.sensor_bridge.legacy(value)
+            self._frame_new=bool(value['frame_new'])
+        return value
 
     def _gray(self):
         if self.drive_model=='differential':return self.differential.camera
@@ -241,8 +257,15 @@ class UnifiedSimulator:
         differential=self.differential.__dict__.copy()
         legacy=self.legacy.__dict__.copy() if self.legacy else None
         self._reset_model=(updates or {}).get('drive_model',self.drive_model)
-        try:return self._reset(updates)
+        try:
+            result=self._reset(updates)
+            candidate=self.__dict__.pop('_sensor_candidate',None)
+            if candidate is not None:self.runtime.sensors.commit(candidate)
+            self.sensor_bridge=SensorBridge(self)
+            return result
         except Exception:
+            candidate=self.__dict__.pop('_sensor_candidate',None)
+            if candidate is not None:candidate.close()
             controller_failure=self.__dict__.get('_controller_reset_failure')
             if self.legacy and legacy is None:self.legacy.close()
             self.__dict__.clear();self.__dict__.update(previous)
@@ -273,6 +296,7 @@ class UnifiedSimulator:
         if self.runtime and self.runtime._scene_recovery:
             cfg.update(legacy_settings={},legacy_course='room',gate_mode='all',mode='demo')
         model=cfg['drive_model']
+        if self.runtime:self._sensor_candidate=self.runtime.sensors.prepare(model,cfg['seed'])
         if self.runtime and not self.runtime._scene_recovery and model!=self.drive_model:
             self.runtime.scenes.check_model(model)
         custom=self._selected_data is not None or bool(self.runtime and any(self.runtime.has_filter(stage) for stage in ('map','course','route')))
@@ -364,8 +388,13 @@ class UnifiedSimulator:
         cfg=self._config(updates)
         if cfg['drive_model']!=self.drive_model:self.reset({**cfg,'mode':'demo'})
         if self.drive_model=='differential':
-            result=self.differential.run_workspace(files,{k:cfg[k] for k in self.differential.config})
+            session=self.runtime.sensors.prepare(self.drive_model,cfg['seed']) if self.runtime else None
+            try:result=self.differential.run_workspace(files,{k:cfg[k] for k in self.differential.config})
+            except BaseException:
+                if session is not None:session.close()
+                raise
             self.config.update(self.differential.config)
+            self._commit_sensor_reset(session)
         else:
             from workspace_controller import compile_workspace
             candidate,diagnostics=compile_workspace(files)
@@ -381,11 +410,22 @@ class UnifiedSimulator:
         return {'state':self.snapshot(),'diagnostics':result.get('diagnostics','')}
 
     def import_python(self,filename,source):
-        if self.drive_model=='differential':
-            self.differential.import_python(filename,source);self.config.update(self.differential.config)
-        else:self.legacy.import_controller(filename,source);self.config['mode']='user_code'
+        session=self.runtime.sensors.prepare(self.drive_model,self.config['seed']) if self.runtime else None
+        try:
+            if self.drive_model=='differential':
+                self.differential.import_python(filename,source);self.config.update(self.differential.config)
+            else:self.legacy.import_controller(filename,source);self.config['mode']='user_code'
+        except BaseException:
+            if session is not None:session.close()
+            raise
+        self._commit_sensor_reset(session)
         if self.replay:self.replay.reset()
         return self.snapshot()
+
+    def _commit_sensor_reset(self,session):
+        if session is not None:self.runtime.sensors.commit(session)
+        self.sensor_bridge=SensorBridge(self)
+        self._frame_id=0;self._frame_new=False;self._last_pixels=None
 
     def camera_filter(self,sim,frame,valid,error):
         if self.runtime and self.runtime.has_filter('camera'):
@@ -400,13 +440,24 @@ class UnifiedSimulator:
         return frame,valid,error
 
     def sensor_filter(self,sim,value):
-        if not self.runtime or not self.runtime.has_filter('sensors'):return value
-        if 'wheel_l' in value:return self._apply('sensors',value)
-        legacy={**value,'adc_l':0,'adc_r':0,'wheel_l':value['wheel_l_counts'],
-                'wheel_r':value['wheel_r_counts'],'gyro_z':value['gyro_z_deg_s'],'visual_error':value['line_error']}
-        result=self._apply('sensors',legacy)
-        return {**value,'wheel_l_counts':result['wheel_l'],'wheel_r_counts':result['wheel_r'],
-                'gyro_z_deg_s':result['gyro_z'],'line_error':result['visual_error']}
+        if self.runtime and self.runtime.has_filter('sensors'):
+            if 'wheel_l' in value:value=self._apply('sensors',value)
+            else:
+                legacy={**value,'adc_l':0,'adc_r':0,'wheel_l':value['wheel_l_counts'],
+                        'wheel_r':value['wheel_r_counts'],'gyro_z':value['gyro_z_deg_s'],'visual_error':value['line_error']}
+                result=self._apply('sensors',legacy)
+                value={**value,'wheel_l_counts':result['wheel_l'],'wheel_r_counts':result['wheel_r'],
+                       'gyro_z_deg_s':result['gyro_z'],'line_error':result['visual_error']}
+        if self.sensor_bridge.active('gyro'):
+            value={**value,'gyro_z_deg_s':self.sensor_bridge.gyro(value['gyro_z_deg_s'],sim.tick*DT)}
+        if self.runtime and self.runtime.sensors.selection:
+            value={**value,'sensor_samples':self.runtime.sensors.session.samples()}
+        return value
+
+    def before_control(self,sim):
+        if sim.config['mode']!='user_code' and self.sensor_bridge.active('gyro'):
+            value=math.degrees(sim.yawrate)+float(sim.rng.normal(0,sim.config['gyro_noise_deg_s']))
+            self.sensor_bridge.gyro(value,sim.tick*DT)
 
     def control_filter(self,sim,value):
         if not self.runtime or not self.runtime.has_filter('control'):return value
@@ -438,6 +489,9 @@ class UnifiedSimulator:
                 if old_state is not None:self._scene_collision(old_state,lengths)
             except Exception as error:
                 self.stop();self._plugin_events.append({'event':str(error),'t':self.time})
+                if isinstance(error,SensorError):
+                    self.kernel.controller_error=str(error)
+                    break
                 raise
             if self.runtime and self.runtime.has_filter('motion'):
                 motion=dict(x=self.x,y=self.y,yaw=self.yaw,vl=self.vl,vr=self.vr)
@@ -509,7 +563,12 @@ class UnifiedSimulator:
     def csv(self):return self._apply('export',self.kernel.csv())
     def prepare_collision_test(self,scenario,speed):
         if self.drive_model!='differential':raise ValueError('砖障连续碰撞验证适用于三轮车型；原版保留门框碰撞判定')
-        self.differential.prepare_collision_test(scenario,speed)
+        session=self.runtime.sensors.prepare(self.drive_model,self.config['seed']) if self.runtime else None
+        try:self.differential.prepare_collision_test(scenario,speed)
+        except BaseException:
+            if session is not None:session.close()
+            raise
+        self._commit_sensor_reset(session)
         self.config.update(self.differential.config)
         if self.replay:self.replay.reset()
         return self.snapshot()
