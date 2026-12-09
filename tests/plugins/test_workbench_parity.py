@@ -13,13 +13,13 @@ from gatecar_plugins.assembly import Application
 ROOT=Path(__file__).resolve().parents[2]
 
 
-def browser_failure(page,app,name):
+def browser_failure(page,app,name,errors):
     output=ROOT/'build/verification'
     output.mkdir(parents=True,exist_ok=True)
-    evidence={'backend':app.kernel.root.get('simulation.session').snapshot()}
+    evidence={'backend':app.kernel.root.get('simulation.session').snapshot(),'browser_errors':list(errors)}
     try:
         evidence['ui']=page.evaluate('({health:window.__gatecarWorkbench,host:window.__gatecarV2?.diagnostics(),error:document.querySelector("[data-ui-error]")?.textContent})')
-        evidence['frames']=[frame.evaluate('({url:location.href,error:document.querySelector("#error")?.textContent,timing:window.__threewheelTest?.getTiming()})') for frame in page.frames]
+        evidence['frames']=[frame.evaluate('({url:location.href,error:document.querySelector("#error")?.textContent,timing:window.__threewheelTest?.getTiming(),render:window.__threewheelTest?.get3d(),viewport:{width:innerWidth,height:innerHeight,hidden:document.hidden}})') for frame in page.frames]
         page.screenshot(path=str(output/(name+'.png')),full_page=True,timeout=5000)
     except Exception as error:evidence['capture_error']=str(error)
     (output/(name+'.json')).write_text(json.dumps(evidence,ensure_ascii=False),encoding='utf-8')
@@ -113,7 +113,7 @@ def test_default_desktop_exposes_both_vehicles_and_full_feature_navigation(tmp_p
                 page.screenshot(path=str(ROOT/'build/verification/workbench-navigation.png'),full_page=True)
                 assert errors==[],errors
             except Exception:
-                browser_failure(page,app,'workbench-navigation-failure')
+                browser_failure(page,app,'workbench-navigation-failure',errors)
                 raise
             finally:
                 browser.close()
@@ -150,7 +150,7 @@ def test_default_workbench_calibration_collision_and_csv_in_browser(tmp_path):
                 page.screenshot(path=str(ROOT/'build/verification/workbench-collision.png'),full_page=True)
                 assert errors==[],errors
             except Exception:
-                browser_failure(page,app,'workbench-calibration-failure')
+                browser_failure(page,app,'workbench-calibration-failure',errors)
                 raise
             finally:
                 browser.close()
@@ -405,3 +405,39 @@ def setup(ctx):
         assert next(row for row in rows if row['id']=='restored-ui')['enabled']
         assert request(endpoint,'/api/plugins/v1/remove',{'id':'restored-ui'})[0]==200
         assert not (tmp_path/'installed/plugins/restored-ui').exists()
+def test_workbench_hidden_view_recovers_without_canvas_errors(tmp_path):
+    playwright=pytest.importorskip('playwright.sync_api')
+    with Application(configuration(tmp_path),ROOT/'examples') as app:
+        with playwright.sync_playwright() as runtime:
+            browser=runtime.chromium.launch(headless=True)
+            try:
+                page=browser.new_page(viewport={'width':1440,'height':1000})
+                errors=[]
+                page.on('pageerror',lambda error:errors.append(str(error)))
+                page.goto(app.kernel.root.get('transport.http').endpoint)
+                page.wait_for_function('window.__gatecarWorkbench?.ready===true')
+                frame=page.frames[1]
+                frame.evaluate("window.__threewheelTest.setView('2d')")
+                page.locator('iframe[data-workbench-page="simulation"]').evaluate('(frame)=>frame.hidden=true')
+                page.wait_for_timeout(300)
+                page.locator('iframe[data-workbench-page="simulation"]').evaluate('(frame)=>frame.hidden=false')
+                frame.wait_for_function('document.querySelector("#map").width>90',polling=100)
+                assert errors==[],errors
+            finally:browser.close()
+
+
+def test_workbench_state_updates_without_animation_frames(tmp_path):
+    playwright=pytest.importorskip('playwright.sync_api')
+    with Application(configuration(tmp_path),ROOT/'examples') as app:
+        with playwright.sync_playwright() as runtime:
+            browser=runtime.chromium.launch(headless=True)
+            try:
+                page=browser.new_page()
+                page.goto(app.kernel.root.get('transport.http').endpoint)
+                page.wait_for_function('window.__gatecarWorkbench?.ready===true')
+                frame=page.frames[1]
+                frame.evaluate('window.requestAnimationFrame=()=>0')
+                page.wait_for_timeout(400)
+                request(app.kernel.root.get('application.workbench').endpoint,'/api/run',{})
+                page.wait_for_function('window.__gatecarWorkbench?.state?.state?.time_s>0.2',polling=100,timeout=8000)
+            finally:browser.close()
