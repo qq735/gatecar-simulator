@@ -105,7 +105,7 @@ V1 使用 `gatecar.plugin.v1`，保留已有扩展 API；V2 使用 `gatecar.plug
 | --- | --- | --- |
 | V1 通用扩展 | 命令、面板、主题、GLB 车辆外观、事件，以及配置/相机/传感器/控制等过滤器 | [插件开发指南](docs/PLUGIN_DEVELOPMENT.md) |
 | V2 通用服务 | 服务提供与注入、版本检查、作用域、依赖联动停用/恢复及重载 | [微内核指南](docs/PLUGIN_KERNEL.md) |
-| V2 场地服务 `scene.*` | 两种车型加载场地，兼容检查、参数配置、停用恢复；保留已有 track/map 包与 map/course/route 过滤接入 | [场地插件](docs/SCENE_PLUGINS.md) |
+| V2 场地服务 `scene.*` | 两种车型加载场地、兼容检查、停用恢复；保留已有 track/map 包与 map/course/route 过滤接入 | [场地插件](docs/SCENE_PLUGINS.md) |
 | V2 传感器处理器 `sensor.*` | 相机延迟/丢帧、陀螺仪偏置/噪声，可排序的处理链、诊断和回放元数据 | [传感器插件](docs/SENSOR_PLUGINS.md) |
 | V2 控制器 `controller.*` | Python 算法与 C/C++ 工作区、数值参数、车型/能力检查、失败回滚、重载清理和来源记录 | [控制器插件](docs/CONTROLLER_PLUGINS.md) |
 | 安装与分发 | ZIP、GitHub 仓库和本机目录安装；安装与启用分开管理 | [统一 APP](docs/UNIFIED_APP.md) |
