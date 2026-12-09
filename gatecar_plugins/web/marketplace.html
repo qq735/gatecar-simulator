@@ -44,6 +44,7 @@
     <div class="market-filters">
       <label>搜索插件<input id="searchPlugins" type="search" placeholder="名称、作者或功能"></label>
       <label>分类<select id="pluginCategory"><option value="">全部分类</option></select></label>
+      <label>适用车型<select id="pluginEngine"><option value="">全部车型</option><option value="differential">三轮差速</option><option value="front_steer">舵机转向</option></select></label>
       <label><input id="favoritesOnly" type="checkbox">只看收藏</label>
     </div>
     <div id="offers"></div>
@@ -51,6 +52,7 @@
   <section id="installed" hidden>
     <button type="button" id="checkUpdates">检查更新</button>
     <div id="updateRows"></div><div id="installedRows"></div>
+    <details><summary>插件日志与错误</summary><pre id="pluginLogs"></pre></details>
   </section>
   <p id="marketStatus" role="status"></p>
   <dialog id="installDialog">

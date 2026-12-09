@@ -9,7 +9,7 @@ from .plugin_storage import MAX_ARCHIVE_BYTES, MAX_LEGACY_REQUEST_BYTES, copy_st
 
 HOST_API='/api/plugins/host/v1'
 HOST_SCHEMA='gatecar.plugin.v1'
-HOST_ACTIONS=tuple(HOST_API+'/'+action for action in ('enable','disable','enable-all','disable-all'))
+HOST_ACTIONS=tuple(HOST_API+'/'+action for action in ('enable','disable','reload','enable-all','disable-all'))
 
 
 class PluginRequest:
@@ -119,7 +119,9 @@ class PluginRequest:
                 if not self.plugin_request_allowed():return self.json(dict(error='插件接口仅限本机访问'),403)
                 with self.server.lock:
                     if self.server.closed:raise RuntimeError('插件运行时已关闭')
-                    return self.json(dict(schema=HOST_SCHEMA,plugins=self.server.plugin_host.list()))
+                    host=self.server.plugin_host
+                    return self.json(dict(schema=HOST_SCHEMA,plugins=host.list(),logs=list(host.logs),errors=host.errors,
+                                          capabilities=host.provides().get('engine:capabilities',{})))
             return self.json(dict(error='Unknown plugin endpoint'),404)
         except (ValueError,TypeError) as error:return self.json(dict(error=str(error)),400)
         except Exception as error:return self.json(dict(error=str(error)),500)
@@ -162,11 +164,15 @@ class PluginRequest:
             data=json.loads(self.rfile.read(size) or b'{}')
             if plugin_request and size > MAX_DATA_BYTES and (not isinstance(data,dict) or 'format' not in data):
                 return self.json(dict(error='标准插件 JSON 不得超过 64 KB'),413)
-            if self.path=='/api/plugin-launch':
-                if not isinstance(data,dict) or not isinstance(data.get('id'),str):
+            if self.path in ('/api/plugin-launch','/api/plugin-unload'):
+                if not isinstance(data,dict) or (self.path=='/api/plugin-launch' and not isinstance(data.get('id'),str)):
                     raise ValueError('请选择已安装的插件')
                 with self.server.lock:
                     if self.server.closed:raise RuntimeError('插件运行时已关闭')
+                    if self.path=='/api/plugin-unload':
+                        restore=getattr(self.server.adapter,'restore',None)
+                        if not callable(restore):raise ValueError('当前应用不支持恢复内置场地')
+                        return self.json(restore(self.server.adapter.native(self.handler)))
                     item=self.server.plugins.get(data['id'])
                     return self.json(self.server.adapter.load(self.server.adapter.native(self.handler),item))
             if self.path=='/api/plugin-command':
@@ -226,14 +232,20 @@ class PluginRequest:
                 if self.server.closed:raise RuntimeError('插件运行时已关闭')
                 if self.path in HOST_ACTIONS:
                     host=self.server.plugin_host
-                    if self.path==HOST_API+'/enable-all':host.enable_all()
+                    failed=False
+                    if self.path==HOST_API+'/enable-all':failed=not all(host.enable_all().values())
                     elif self.path==HOST_API+'/disable-all':host.disable_all()
                     else:
                         identifier=data.get('id') if isinstance(data,dict) else None
                         if not isinstance(identifier,str) or identifier not in {row['id'] for row in host.list()}:raise ValueError('未安装该插件')
-                        if self.path==HOST_API+'/enable':host.enable(identifier)
+                        if self.path==HOST_API+'/enable':failed=not host.enable(identifier)
+                        elif self.path==HOST_API+'/reload':failed=not host.reload(identifier)
                         else:host.disable(identifier)
                     self.server._sync_plugin_formats()
+                    if failed:
+                        target=None if self.path==HOST_API+'/enable-all' else identifier
+                        errors=[row['id']+'：'+row['error'] for row in host.list() if row.get('error') and (target is None or row['id']==target)]
+                        return self.json(dict(schema=HOST_SCHEMA,plugins=host.list(),error='；'.join(errors) or '插件启用失败'),409)
                     return self.json(dict(schema=HOST_SCHEMA,plugins=host.list()))
                 if self.path==API_PREFIX+'/remove':
                     identifier = data.get('id') if isinstance(data,dict) else None

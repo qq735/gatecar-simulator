@@ -1,0 +1,18 @@
+{
+  "schema": "gatecar.scenario.v1",
+  "id": "scene-course",
+  "name": "双车型门场地示例",
+  "kind": "map",
+  "map": {
+    "version": 1,
+    "name": "门与圆柱",
+    "width": 4,
+    "height": 4,
+    "gate_order": ["gate-one"],
+    "objects": [
+      {"id": "start-one", "type": "start", "x": 0.6, "y": 2, "angle": 0},
+      {"id": "gate-one", "type": "gate", "x": 2, "y": 2, "angle": 0, "width": 0.6, "height": 0.5},
+      {"id": "cylinder-one", "type": "cylinder", "x": 3, "y": 3, "radius": 0.1, "height": 0.2}
+    ]
+  }
+}

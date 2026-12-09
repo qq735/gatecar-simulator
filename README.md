@@ -50,7 +50,7 @@ Windows 也可用源码启动：安装 Python 时勾选 **Add Python to PATH**�
 | 车辆模型 | 三轮差速、原版舵机转向 / 电磁门 |
 | 控制代码 | 统一 C/C++ 工作区使用 V2 SDK；原版 Python/C 导入保留 V1 SDK，三轮 Python 接口保持原样 |
 | 插件 | 保留现有 V1 声明格式，支持 ZIP、GitHub 下载及本机目录安装 |
-| 场地插件 | 白道 track 插件可载入三轮车型；自定义 map/course/route 场地引擎尚未全部移植 |
+| 场地插件 | 两种车型支持白道 track / map 场景及 map/course/route 过滤；map 自动生成演示路线 |
 | 发车回放 | 相机画面、算法绘图与行驶轨迹沿同一时间轴查看 |
 
 构建步骤、数据存储位置和完整插件兼容范围见 [统一 APP 与模块接入](docs/UNIFIED_APP.md)。三轮车型说明见 [三轮版说明](threewheel/README.md)，参与修改见 [参与开发](CONTRIBUTING.md)。

@@ -30,6 +30,8 @@ class Track:
         if d.get('units','m') not in ('m','metre','meter'):
             raise ValueError('仿真地图必须使用米单位；不能把毫米坐标直接导入。')
         self.width=float(d.get('road_width_m',d.get('road_width',.45)))
+        if not math.isfinite(self.width) or not .2<=self.width<=1.5:
+            raise ValueError('道路宽度须为 0.2–1.5 米')
         route=d.get('route',{})
         points=route.get('points',[]) if isinstance(route,dict) else route
         if not points:points=d.get('points',[])
@@ -53,7 +55,7 @@ class Track:
             self.points=np.vstack([self.points,self.points[0]])
         self.ds=np.linalg.norm(np.diff(self.points,axis=0),axis=1)
         self.s=np.r_[0.,np.cumsum(self.ds)];self.length=float(self.s[-1])
-        if self.length<1:raise ValueError('赛道长度异常。')
+        if not math.isfinite(self.length) or self.length<1:raise ValueError('赛道长度异常。')
         self.tree=cKDTree(self.points)
         room=d.get('room',{})
         self.room_vertices=room.get('vertices',[]) if isinstance(room,dict) else room
@@ -61,7 +63,22 @@ class Track:
             lo=self.points.min(axis=0)-.5;hi=self.points.max(axis=0)+.5
             self.room_vertices=[[lo[0],lo[1]],[hi[0],lo[1]],[hi[0],hi[1]],[lo[0],hi[1]]]
         self.room=Polygon(self.room_vertices)
+        if self.room.is_empty or not self.room.is_valid or not np.isfinite(np.asarray(self.room_vertices,dtype=float)).all():
+            raise ValueError('房间边界必须是有效的有限坐标多边形')
         self.features=d.get('features',[])
+        if not isinstance(self.features,list):raise ValueError('features 应为场景元素数组')
+        for f in self.features:
+            if not isinstance(f,dict) or not isinstance(f.get('kind'),str):raise ValueError('无效的场景元素')
+            centre=f.get('centre')
+            if not isinstance(centre,(list,tuple)) or len(centre)!=2 or any(type(v) not in (int,float) or not math.isfinite(v) for v in centre):
+                raise ValueError('场景元素 centre 须为有限的 [x,y]')
+            for key in ('length_m','width_m','height_m','radius_m','strip_width_m','strip_length_m','gap_m','foot_radius_m'):
+                if key in f and (type(f[key]) not in (int,float) or not math.isfinite(f[key]) or f[key]<=0):
+                    raise ValueError('场景元素 '+key+' 必须为正的有限数值')
+            if 'heading_rad' in f and (type(f['heading_rad']) not in (int,float) or not math.isfinite(f['heading_rad'])):
+                raise ValueError('场景元素 heading_rad 必须为有限角度')
+            if f['kind']=='gate' and ('width_m' not in f or not isinstance(f.get('id'),str)):
+                raise ValueError('门元素需要 id 和 width_m')
         polygons=d.get('road',{}).get('polygons',[])
         if polygons:
             self.road=unary_union([Polygon(p['exterior'],p.get('holes',[]))for p in polygons])
@@ -81,6 +98,7 @@ class Track:
         tangent=self.points[1]-self.points[0]
         self.start=dict(x_m=float(start.get('x_m',self.points[0,0])),y_m=float(start.get('y_m',self.points[0,1])),
                         yaw_deg=float(start.get('yaw_deg',math.degrees(math.atan2(tangent[1],tangent[0])))))
+        if not all(math.isfinite(v) for v in self.start.values()):raise ValueError('发车位置必须为有限数值')
         launch=d.get('launch',{})
         self.launch_points=np.asarray(launch.get('points',[]),dtype=float)
         if len(self.launch_points)>=2:

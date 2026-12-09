@@ -405,7 +405,12 @@ export class ThreeView {
         group.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(points.map(([x, h]) => new THREE.Vector3(x, h + .001, z))), railmat));
       }
     } else if (f.kind === 'brick' || f.kind === 'obstacle') {
-      group.add(box(f.length_m || .24, f.height_m || .053, f.width_m || .115, material('#ac563f', .9), 0, (f.height_m || .053) / 2, 0));
+      if (!f.collision_only) {
+        if (f.radius_m) {
+          const mesh=cylinder(f.radius_m,f.height_m||.2,material('#ac563f',.9));
+          mesh.position.y=(f.height_m||.2)/2;group.add(mesh);
+        } else group.add(box(f.length_m || .24, f.height_m || .053, f.width_m || .115, material('#ac563f', .9), 0, (f.height_m || .053) / 2, 0));
+      }
     } else if (f.kind === 'cone') {
       const height = f.height_m || .12, radius = f.base_radius_m || .025;
       const cone = new THREE.Mesh(new THREE.ConeGeometry(radius, height, 24), material('#2b659b', .9));

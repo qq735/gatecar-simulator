@@ -131,9 +131,11 @@ function renderCatalog() {
   const url=activeSource;
   const search=$('searchPlugins').value.trim().toLocaleLowerCase();
   const category=$('pluginCategory').value;
+  const engine=$('pluginEngine').value;
   $('offers').replaceChildren(node('h2', index.title));
   let count=0;
   for (const plugin of index.plugins) {
+    if(engine&&plugin.engines?.length&&!plugin.engines.includes(engine))continue;
     const favorite=favorites.some(entry=>entry.url===url&&entry.id===plugin.id);
     if(category&&plugin.category!==category)continue;
     if($('favoritesOnly').checked&&!favorite)continue;
@@ -155,6 +157,7 @@ function renderCatalog() {
     });
     install.disabled = !recommended;
     card.append(node('h3', plugin.name), node('p', types[plugin.kind]), select, install);
+    card.append(node('p',plugin.engines?.length?'适用车型：'+plugin.engines.join(' / '):'车型兼容性未声明'));
     const details=node('details','');
     details.append(node('summary','详情'),node('p',plugin.description||'暂无说明'),
       node('p',plugin.author?'作者 '+plugin.author:''),node('p',plugin.category||'未分类'));
@@ -190,6 +193,8 @@ async function refresh() {
   const installed = new Map(state.installed.map(plugin => [plugin.id, plugin]));
   installedPlugins=installed;
   const host=await request('/api/plugins/host/v1');
+  $('pluginLogs').textContent=[...(host.logs||[]).map(row=>`[${row.plugin}] ${row.message}`),
+    ...(host.errors||[]).map(row=>`[${row.plugin}] ${row.error}`)].join('\n')||'暂无日志';
   const hostIndex=new Map(host.plugins.map(plugin=>[plugin.id,plugin]));
   $('installedRows').replaceChildren();
   for (const id of new Set([...installed.keys(), ...Object.keys(state.receipts)])) {
@@ -201,6 +206,10 @@ async function refresh() {
     if (receipt && !plugin) row.append(button('重装固定版本', async () => confirmInstall(await request(market + '/reinstall', {id}))));
     if(plugin?.kind==='code'){
       const running=hostIndex.get(id);
+      row.append(node('p',running?.permissions?'声明的 API 权限：'+(running.permissions.join('、')||'无'):'旧版插件：未限制宿主 API'));
+      if(running?.permission_warnings?.length)row.append(node('p',running.permission_warnings.join('；')));
+      row.append(node('p',running?.requires?.engines?.length?'适用车型：'+running.requires.engines.join(' / '):'未限制车型'));
+      if(running?.compatibility_errors?.length)row.append(node('p',running.compatibility_errors.join('；')));
       row.append(node('p',running?.error|| (running?.enabled?'已启用':'已停用')));
       row.append(button(running?.enabled?'停用':'启用',async()=>{
         const result=await request('/api/plugins/host/v1/'+(running?.enabled?'disable':'enable'),{id});
@@ -209,7 +218,13 @@ async function refresh() {
         await refresh();
         if(changed?.error)throw Error(changed.error);
       }));
+      row.append(button('重新加载',async()=>{
+        try { await request('/api/plugins/host/v1/reload',{id}); }
+        finally { changes.postMessage('changed');await refresh(); }
+      }));
     }
+    if(receipt)row.append(node('p','来源：'+(receipt.github_url||receipt.url||'市场索引')+(receipt.commit?' · 提交 '+receipt.commit:'')));
+    else if(plugin)row.append(node('p','来源：本机或直接导入（未验证发布者签名）'));
     if (plugin) row.append(button('卸载', async () => {
       if (!window.confirm('卸载「' + plugin.name + '」？')) return;
       await request('/api/plugins/v1/remove', {id});
@@ -271,5 +286,6 @@ $('checkUpdates').onclick=()=>run(async()=>{
 });
 $('searchPlugins').oninput=renderCatalog;
 $('pluginCategory').onchange=renderCatalog;
+$('pluginEngine').onchange=renderCatalog;
 $('favoritesOnly').onchange=renderCatalog;
 run(refresh);

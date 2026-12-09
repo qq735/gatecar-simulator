@@ -1,0 +1,13 @@
+{
+  "schema": "gatecar.plugin.v1",
+  "id": "course-filter",
+  "name": "双车型道路加宽示例",
+  "version": "1.0.0",
+  "entry": "entry.py",
+  "permissions": ["filter"],
+  "requires": {
+    "host": ">=1.2",
+    "engines": ["differential", "front_steer"],
+    "capabilities": ["course"]
+  }
+}

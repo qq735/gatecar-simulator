@@ -1,5 +1,6 @@
 """Stable simulation and UI extension points for GateCar code plugins."""
 from copy import deepcopy
+import json
 
 FILTERS = frozenset({
     'config', 'map', 'course', 'route', 'camera', 'sensors',
@@ -7,15 +8,19 @@ FILTERS = frozenset({
 })
 
 
-def apply(host, stage, sim, value):
+def apply(host, stage, sim, value, eligible=None):
     if host is None:
         return value
     for name, callback in host.provides().items():
         if not name.startswith('filter:' + stage + ':'):
             continue
+        if eligible is not None and not eligible(name):continue
         try:
             candidate = callback(sim, deepcopy(value))
             if candidate is not None:
+                if stage=='snapshot':
+                    if not isinstance(candidate,dict):raise ValueError('snapshot 过滤器须返回对象')
+                    json.dumps(candidate,allow_nan=False)
                 value = candidate
         except Exception as error:
             host._record(name, str(error))

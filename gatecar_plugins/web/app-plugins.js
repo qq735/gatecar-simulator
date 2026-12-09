@@ -16,10 +16,12 @@ export function createPluginUI(options) {
       line.append(button);root.append(line);
     }
     for(const item of library.plugins||[]){
-      if(item.kind!=='track')continue;
-      const button=document.createElement('button');button.textContent='载入赛道：'+item.name;
+      if(!['track','map'].includes(item.kind))continue;
+      const button=document.createElement('button');button.textContent='载入'+(item.kind==='map'?'场地':'赛道')+'：'+item.name;
       button.onclick=()=>act(async()=>{await api('/api/plugin-launch',{id:item.id});await refresh();});root.append(button);
     }
+    const restore=document.createElement('button');restore.textContent='恢复内置场地';
+    restore.onclick=()=>act(async()=>{await api('/api/plugin-unload',{});await refresh();});root.append(restore);
     status.textContent=rows.length?'已安装 '+rows.length+' 个代码插件':'从插件市场安装 ZIP 或本机目录。';
     await extensions.refresh();
   }
