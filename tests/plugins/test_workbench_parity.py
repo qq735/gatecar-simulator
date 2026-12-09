@@ -13,6 +13,18 @@ from gatecar_plugins.assembly import Application
 ROOT=Path(__file__).resolve().parents[2]
 
 
+def browser_failure(page,app,name):
+    output=ROOT/'build/verification'
+    output.mkdir(parents=True,exist_ok=True)
+    evidence={'backend':app.kernel.root.get('simulation.session').snapshot()}
+    try:
+        evidence['ui']=page.evaluate('({health:window.__gatecarWorkbench,host:window.__gatecarV2?.diagnostics(),error:document.querySelector("[data-ui-error]")?.textContent})')
+        evidence['frames']=[frame.evaluate('({url:location.href,error:document.querySelector("#error")?.textContent,timing:window.__threewheelTest?.getTiming()})') for frame in page.frames]
+        page.screenshot(path=str(output/(name+'.png')),full_page=True,timeout=5000)
+    except Exception as error:evidence['capture_error']=str(error)
+    (output/(name+'.json')).write_text(json.dumps(evidence,ensure_ascii=False),encoding='utf-8')
+
+
 def configuration(tmp_path):
     config=json.loads((ROOT/'examples/desktop.json').read_text(encoding='utf-8'))
     parameters=config.setdefault('parameters',{})
@@ -100,6 +112,9 @@ def test_default_desktop_exposes_both_vehicles_and_full_feature_navigation(tmp_p
                 replay.get_by_role('heading',name='发车记录',exact=True).wait_for()
                 page.screenshot(path=str(ROOT/'build/verification/workbench-navigation.png'),full_page=True)
                 assert errors==[],errors
+            except Exception:
+                browser_failure(page,app,'workbench-navigation-failure')
+                raise
             finally:
                 browser.close()
 
@@ -134,6 +149,9 @@ def test_default_workbench_calibration_collision_and_csv_in_browser(tmp_path):
                 assert len(Path(download.value.path()).read_text(encoding='utf-8-sig').splitlines())>2
                 page.screenshot(path=str(ROOT/'build/verification/workbench-collision.png'),full_page=True)
                 assert errors==[],errors
+            except Exception:
+                browser_failure(page,app,'workbench-calibration-failure')
+                raise
             finally:
                 browser.close()
 
@@ -303,6 +321,30 @@ def test_workbench_rejects_split_install_roots_before_serving_ui(tmp_path):
     config['parameters']['legacy.host']['root']=str(tmp_path/'other-installed')
     with pytest.raises(Exception,match='root.*match'):
         Application(config,ROOT/'examples')
+
+
+@pytest.mark.parametrize('path',['/api/ui','/api/state'])
+def test_transient_host_poll_failure_keeps_workbench_and_recovers(tmp_path,path):
+    playwright=pytest.importorskip('playwright.sync_api')
+    with Application(configuration(tmp_path),ROOT/'examples') as app:
+        endpoint=app.kernel.root.get('transport.http').endpoint
+        with playwright.sync_playwright() as runtime:
+            browser=runtime.chromium.launch(headless=True)
+            try:
+                page=browser.new_page()
+                page.goto(endpoint)
+                page.wait_for_function('window.__gatecarWorkbench?.ready===true')
+                page.route(endpoint+path,lambda route:route.fulfill(status=503,content_type='application/json',
+                    body='{"error":"Temporary transport failure"}'),times=1)
+                page.wait_for_function('document.querySelector("[data-ui-error]")?.textContent.includes("Temporary transport failure")',polling=100)
+                assert not page.evaluate('window.__gatecarV2.diagnostics().closed'), 'A transient read must not unload the entire UI'
+                assert page.evaluate('window.__gatecarWorkbench.ready')
+                page.wait_for_function('document.querySelector("[data-ui-error]")?.textContent===""',polling=100)
+                page.get_by_role('button',name='四轮舵机 / 电磁门',exact=True).click()
+                page.wait_for_function('window.__gatecarWorkbench?.state?.drive_model==="front_steer"')
+                assert request(endpoint,'/api/state')[1]['engine']['drive_model']=='front_steer'
+            finally:
+                browser.close()
 
 
 def test_market_installed_v2_ui_lifecycle_and_configuration_guard(tmp_path):

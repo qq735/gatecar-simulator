@@ -182,17 +182,23 @@ export async function boot(root = document.querySelector('[data-ui-root]')) {
   const host = createUIHost({root, onError: error => { if (errorOutput) errorOutput.textContent = error.message; else console.error(error); }});
   let stopped = false;
   let timer;
+  let failures = 0;
+  let pollMessage = '';
   // One polling loop, never overlapping requests. Telemetry transports may
   // replace it with host.emit('state', packet) and invalidation notifications.
   async function poll() {
     try {
       await host.refresh();
       if (!stopped) host.emit('state', await fetchJSON('/api/state'));
+      failures = 0;
+      if (errorOutput && errorOutput.textContent === pollMessage) errorOutput.textContent = '';
+      pollMessage = '';
     } catch (error) {
-      if (!stopped && errorOutput) errorOutput.textContent = error.message;
-      if (!stopped) close();
+      failures++;
+      pollMessage = '连接暂时中断，正在重试：' + error.message;
+      if (!stopped && errorOutput) errorOutput.textContent = pollMessage;
     } finally {
-      if (!stopped) timer = setTimeout(poll, 500);
+      if (!stopped) timer = setTimeout(poll, Math.min(4000, 500 * 2 ** Math.min(failures, 3)));
     }
   }
   function close() {
