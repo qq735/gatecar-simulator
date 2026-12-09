@@ -1,9 +1,11 @@
 """Replacement and concurrent shutdown acceptance through public service APIs."""
 import http.client
 import json
+import socket
 from pathlib import Path
 import subprocess
 import sys
+import time
 from urllib.parse import urlsplit
 
 import pytest
@@ -79,6 +81,37 @@ def test_replacement_session_with_public_contract_runs_official_commands_and_htt
         assert request(host.endpoint,'/api/catalog')[1]['engine'] == 'engine.minimal'
         assert request(host.endpoint,'/api/commands/save',{'key':'replacement-check'})[0] == 200
         assert app.kernel.root.get('storage.documents').get('replacement-check')['implementation'] == label
+
+
+def test_large_http_asset_completes_for_progressing_slow_reader(tmp_path,monkeypatch):
+    payload = b'asset-block-' * (16*1024*1024//12)
+    with Application(replacement_config(tmp_path), tmp_path) as app:
+        host = app.kernel.root.get('transport.http')
+        handler_type = host.server.RequestHandlerClass
+        original_setup = handler_type.setup
+        def setup(handler):
+            original_setup(handler)
+            handler.connection.setsockopt(socket.SOL_SOCKET,socket.SO_SNDBUF,16384)
+            handler.connection.settimeout(.2)
+        monkeypatch.setattr(handler_type,'setup',setup)
+        host.routes.register('GET', '/slow-asset', lambda _: ('application/octet-stream',payload))
+        url = urlsplit(host.endpoint)
+        connection = http.client.HTTPConnection(url.hostname,url.port,timeout=5)
+        try:
+            connection.sock = socket.socket()
+            connection.sock.settimeout(5)
+            connection.sock.setsockopt(socket.SOL_SOCKET,socket.SO_RCVBUF,65536)
+            connection.sock.connect((url.hostname,url.port))
+            connection.request('GET','/slow-asset')
+            response = connection.getresponse()
+            assert response.status == 200
+            received = bytearray()
+            while chunk := response.read(16384):
+                received.extend(chunk)
+                time.sleep(.005)
+            assert received == payload
+        finally:
+            connection.close()
 
 
 WORKER = '''import concurrent.futures,faulthandler,http.client,json,os,socket,sys,threading,time

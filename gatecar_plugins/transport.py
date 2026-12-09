@@ -144,7 +144,13 @@ class HTTPHost:
                 self.send_response(status); self.send_header('Content-Type', mime)
                 self.send_header('Content-Length',str(len(value))); self.send_header('Cache-Control','no-store')
                 if csp: self.send_header('Content-Security-Policy',csp)
-                self.end_headers(); self.wfile.write(value)
+                self.end_headers()
+                # Bound stalled writes without imposing one timeout on an
+                # entire GLB download. Each progressing chunk gets its own
+                # socket deadline; shutdown still interrupts the connection.
+                view = memoryview(value)
+                for offset in range(0,len(view),65536):
+                    self.wfile.write(view[offset:offset+65536])
         self.server = _LoopbackHTTPServer(('127.0.0.1',port), Handler)
         self.server.daemon_threads = True
         self.thread = threading.Thread(target=self.server.serve_forever, name='gatecar-http')
