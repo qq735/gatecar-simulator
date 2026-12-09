@@ -53,13 +53,13 @@
     <text x="500.0" y="500.0" fill="#0f172a" text-anchor="middle" font-size="16" font-weight="400" font-family="Arial, Microsoft YaHei, sans-serif">simulation.session</text>
   </g>
   <g id="base" class="architecture-node">
-    <rect x="680" y="410" width="300" height="190" rx="8" fill="#f8fafc" stroke="#94a3b8" />
-    <text x="830.0" y="451.0" fill="#0f172a" text-anchor="middle" font-size="18" font-weight="600" font-family="Arial, Microsoft YaHei, sans-serif">基础服务</text>
-    <text x="830.0" y="475.0" fill="#0f172a" text-anchor="middle" font-size="16" font-weight="400" font-family="Arial, Microsoft YaHei, sans-serif">application.commands</text>
-    <text x="830.0" y="499.0" fill="#0f172a" text-anchor="middle" font-size="16" font-weight="400" font-family="Arial, Microsoft YaHei, sans-serif">application.telemetry</text>
-    <text x="830.0" y="523.0" fill="#0f172a" text-anchor="middle" font-size="16" font-weight="400" font-family="Arial, Microsoft YaHei, sans-serif">storage.documents</text>
-    <text x="830.0" y="547.0" fill="#0f172a" text-anchor="middle" font-size="16" font-weight="400" font-family="Arial, Microsoft YaHei, sans-serif">distribution.market</text>
-    <text x="830.0" y="571.0" fill="#0f172a" text-anchor="middle" font-size="16" font-weight="400" font-family="Arial, Microsoft YaHei, sans-serif">application.updates</text>
+    <rect x="680" y="410" width="300" height="180" rx="8" fill="#f8fafc" stroke="#94a3b8" />
+    <text x="830.0" y="446.0" fill="#0f172a" text-anchor="middle" font-size="18" font-weight="600" font-family="Arial, Microsoft YaHei, sans-serif">基础服务</text>
+    <text x="830.0" y="470.0" fill="#0f172a" text-anchor="middle" font-size="16" font-weight="400" font-family="Arial, Microsoft YaHei, sans-serif">application.commands</text>
+    <text x="830.0" y="494.0" fill="#0f172a" text-anchor="middle" font-size="16" font-weight="400" font-family="Arial, Microsoft YaHei, sans-serif">application.telemetry</text>
+    <text x="830.0" y="518.0" fill="#0f172a" text-anchor="middle" font-size="16" font-weight="400" font-family="Arial, Microsoft YaHei, sans-serif">storage.documents</text>
+    <text x="830.0" y="542.0" fill="#0f172a" text-anchor="middle" font-size="16" font-weight="400" font-family="Arial, Microsoft YaHei, sans-serif">distribution.market</text>
+    <text x="830.0" y="566.0" fill="#0f172a" text-anchor="middle" font-size="16" font-weight="400" font-family="Arial, Microsoft YaHei, sans-serif">application.updates</text>
   </g>
   <g id="engine" class="architecture-node">
     <rect x="180" y="650" width="300" height="95" rx="8" fill="#f8fafc" stroke="#94a3b8" />
