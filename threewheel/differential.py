@@ -275,19 +275,38 @@ class Simulator:
 
     def update_camera(self):
         self.camera_frame_new=False
+        bridge=getattr(self,'plugin_bridge',None)
+        pipeline=bool(bridge and bridge.sensor_bridge.active('camera'))
         if self.tick%CAMERA_TICKS==0:
             size=WORKSPACE_CAMERA if self.workspace_vision is not None else (80,60)
             frame,valid,error=self.capture_frame(size,self.config['camera_noise'])
             due=self.tick+math.ceil(self.config['camera_delay_ms']/(1000*DT))
             self.camera_queue.append((due,self.tick,frame,valid,error))
         if not self.camera_queue or self.camera_queue[0][0]>self.tick:
+            if pipeline:return self.pipeline_camera(None,False,0.,0,0.)
             return None
-        _,captured,frame,self.line_valid,self.line_error=self.camera_queue.popleft()
-        bridge=getattr(self,'plugin_bridge',None)
-        if bridge:frame,self.line_valid,self.line_error=bridge.camera_filter(self,frame,self.line_valid,self.line_error)
+        _,captured,frame,valid,error=self.camera_queue.popleft()
+        if bridge:frame,valid,error=bridge.camera_filter(self,frame,valid,error)
+        if pipeline:return self.pipeline_camera(frame,valid,error,captured//CAMERA_TICKS+1,captured*DT)
+        self.line_valid,self.line_error=valid,error
         self.camera_frame_new=True
         self.camera_frame_id+=1
         self.camera_capture_time_s=captured*DT
+        if self.workspace_vision is not None:
+            self.camera=frame[np.ix_(LEGACY_CAMERA_ROWS,LEGACY_CAMERA_COLS)]
+            return frame.tobytes()
+        self.camera=frame
+        return None
+
+    def pipeline_camera(self,frame,valid,error,identifier,stamp):
+        result=self.plugin_bridge.sensor_bridge.camera(frame,valid,error,identifier,stamp,self.tick*DT)
+        if result is None:return None
+        value=result['value']
+        frame=np.asarray(value['pixels'],dtype=np.uint8).reshape(value['height'],value['width'])
+        self.camera_frame_new=True
+        self.camera_frame_id=result['sample_id'];self.camera_capture_time_s=result['sampled_at_s']
+        self.line_valid=value['line_valid'];self.line_error=value['line_error']
+        self.plugin_bridge._last_pixels=frame.tobytes()
         if self.workspace_vision is not None:
             self.camera=frame[np.ix_(LEGACY_CAMERA_ROWS,LEGACY_CAMERA_COLS)]
             return frame.tobytes()
@@ -301,8 +320,11 @@ class Simulator:
             if self.replay:
                 self.replay.start()
             self.status='running';c=self.config
-            pixels=self.update_camera()
+            pixels=None
             try:
+                pixels=self.update_camera()
+                bridge=getattr(self,'plugin_bridge',None)
+                if bridge:bridge.before_control(self)
                 if c['mode']=='demo':out=self.demo_command()
                 elif c['mode']=='manual':out=dict(left_speed_m_s=c['manual_left_m_s'],right_speed_m_s=c['manual_right_m_s'],enabled=True,fan=0)
                 elif self.workspace_active:out=self.workspace_command(pixels)

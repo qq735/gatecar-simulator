@@ -38,6 +38,10 @@ class PluginRequest:
     def do_GET(self):
         try:
             path=urllib.parse.urlsplit(self.path).path
+            if path=='/api/plugin-sensors':
+                with self.server.lock:
+                    if self.server.closed:raise RuntimeError('插件运行时已关闭')
+                    return self.json(self.server.sensors.describe())
             if path=='/api/plugin-scenes':
                 with self.server.lock:
                     if self.server.closed:raise RuntimeError('插件运行时已关闭')
@@ -170,6 +174,11 @@ class PluginRequest:
             if assistant_request and self.path != AI_PREFIX+'/package' and size > 16384:
                 return self.json(dict(error='插件操作参数过大'),413)
             data=json.loads(self.rfile.read(size) or b'{}')
+            if self.path=='/api/plugin-sensors/configure':
+                if not isinstance(data,dict) or set(data)!={'chain'}:raise ValueError('请输入传感器处理链')
+                with self.server.lock:
+                    if self.server.closed:raise RuntimeError('插件运行时已关闭')
+                    return self.json(self.server.sensors.configure(self.server.adapter.native(self.handler),data['chain']))
             if self.path=='/api/plugin-scenes/select':
                 if not isinstance(data,dict) or set(data)!={'service'}:
                     raise ValueError('请选择场地服务')

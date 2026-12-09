@@ -11,13 +11,13 @@ from gatecar_plugins.plugin_host import _ID_RE
 
 def create(identifier,directory,api='v1',kind='service'):
     if api not in ('v1','v2'):raise ValueError('api 应为 v1 或 v2')
-    if kind not in ('service','scene') or (kind=='scene' and api!='v2'):
-        raise ValueError('场地模板需要 --api v2 --kind scene')
+    if kind not in ('service','scene','sensor') or (kind in ('scene','sensor') and api!='v2'):
+        raise ValueError('场地/传感器模板需要 --api v2')
     if not _ID_RE.fullmatch(identifier):raise ValueError('id 应为 3–48 位小写字母、数字或短横线')
     target=Path(directory)/identifier
     target.mkdir(parents=True,exist_ok=False)
     if api=='v2':
-        service=('scene.' if kind=='scene' else 'demo.')+identifier
+        service={'scene':'scene.','sensor':'sensor.','service':'demo.'}[kind]+identifier
         manifest=dict(schema='gatecar.plugin.v2',id=identifier,name=identifier,version='1.0.0',entry='entry.py',
                       requires={'kernel':'>=2.0.0'},provides=[dict(name=service,version='1.0.0')],inject=[])
         (target/'gatecar-plugin.json').write_text(json.dumps(manifest,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
@@ -25,6 +25,9 @@ def create(identifier,directory,api='v1',kind='service'):
         if kind=='scene':
             source=(ROOT/'examples/plugins/scene-room/entry.py').read_text(encoding='utf-8')
             (target/'entry.py').write_text(source.replace("'scene.room'",repr(service)),encoding='utf-8')
+        if kind=='sensor':
+            source=(ROOT/'examples/plugins/gyro-noise/entry.py').read_text(encoding='utf-8')
+            (target/'entry.py').write_text(source.replace("'sensor.gyro-noise'",repr(service)),encoding='utf-8')
         return target
     manifest=dict(schema='gatecar.plugin.v1',id=identifier,name=identifier,version='1.0.0',entry='entry.py',
                   permissions=['command','panel','theme'],
@@ -44,6 +47,6 @@ if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('id');parser.add_argument('directory',type=Path)
     parser.add_argument('--api',choices=['v1','v2'],default='v1')
-    parser.add_argument('--kind',choices=['service','scene'],default='service')
+    parser.add_argument('--kind',choices=['service','scene','sensor'],default='service')
     args=parser.parse_args()
     print(create(args.id,args.directory,args.api,args.kind))

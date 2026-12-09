@@ -12,3 +12,4 @@ article{min-height:0}.workspace-tabs{display:flex;gap:7px;flex-shrink:0}.workspa
 @media(max-width:900px){.collision-test,.calibration{grid-column:1/-1}.calibration-fields{grid-template-columns:repeat(3,minmax(0,1fr))}}@media(max-width:560px){.collision-report{align-items:flex-start;flex-direction:column;gap:9px}.collision-report>button{font-size:11px}.calibration-fields{grid-template-columns:1fr 1fr}}
 
 .workspace-tabs .hardware-link{align-self:center;margin-left:auto;padding:8px 10px;text-decoration:none;font-size:12px;border:1px solid #b9c9d2;border-radius:6px;background:#fff;white-space:nowrap}
+.sensor-pipeline{overflow-wrap:anywhere}.sensor-pipeline fieldset{min-width:0;margin:10px 0;padding:10px;border:1px solid #c4d0d8}.sensor-pipeline legend{max-width:100%;font-size:12px}.sensor-pipeline button{margin:4px 4px 0 0;font-size:12px;padding:7px 8px}.sensor-pipeline p{font-size:12px}
