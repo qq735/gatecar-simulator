@@ -150,8 +150,11 @@ def test_paced_http_run_can_pause_and_shutdown_drains_requests_in_subprocess(tmp
     config_path.write_text(json.dumps(configuration),encoding='utf-8')
     worker = tmp_path/'acceptance_worker.py'
     worker.write_text('ROOT='+repr(str(ROOT))+'\n'+WORKER,encoding='utf-8')
-    completed = subprocess.run([sys.executable,str(worker),str(config_path),scenario],cwd=ROOT,
-                               capture_output=True,text=True,encoding='utf-8',timeout=15)
+    try:
+        completed = subprocess.run([sys.executable,str(worker),str(config_path),scenario],cwd=ROOT,
+                                   capture_output=True,text=True,encoding='utf-8',timeout=15)
+    except subprocess.TimeoutExpired as error:
+        pytest.fail('HTTP acceptance worker timed out:\n'+(error.stderr or b'').decode('utf-8',errors='replace'))
     assert completed.returncode == 0,completed.stdout+'\n'+completed.stderr
     assert json.loads(completed.stdout.strip()) == {'scenario':scenario,'released':True}
 
