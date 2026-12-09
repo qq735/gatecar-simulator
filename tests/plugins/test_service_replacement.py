@@ -81,7 +81,7 @@ def test_replacement_session_with_public_contract_runs_official_commands_and_htt
         assert app.kernel.root.get('storage.documents').get('replacement-check')['implementation'] == label
 
 
-WORKER = '''import concurrent.futures,http.client,json,socket,sys,threading,time
+WORKER = '''import concurrent.futures,http.client,json,os,socket,sys,threading,time
 from pathlib import Path
 sys.path.insert(0,ROOT)
 from gatecar_plugins.assembly import Application
@@ -133,7 +133,10 @@ finally:
 assert not host.thread.is_alive()
 assert not host._requests,'HTTP request registry retained completed handlers'
 assert not any(t.is_alive() and t not in before for t in threading.enumerate()),'owned request threads leaked'
-with socket.socket() as probe:probe.bind(('127.0.0.1',port))
+with socket.socket() as probe:
+    # Match HTTPServer's POSIX reuse policy without Windows address sharing.
+    if os.name != 'nt':probe.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1)
+    probe.bind(('127.0.0.1',port))
 print(json.dumps({'scenario':sys.argv[2],'released':True}))
 '''
 

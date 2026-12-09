@@ -1,6 +1,7 @@
 """Acceptance of real configuration compositions and browser controls."""
 import http.client
 import json
+import os
 from pathlib import Path
 import socket
 from urllib.parse import urlsplit
@@ -67,6 +68,10 @@ def test_host_compositions_release_routes_port_and_thread(name, tmp_path):
         assert not host.thread.is_alive()
         with pytest.raises(RouteUnavailable): host.routes.dispatch('GET', '/api/state', {})
         with socket.socket() as probe:
+            # Match HTTPServer's POSIX reuse policy so closed connections in
+            # TIME_WAIT do not masquerade as a surviving listener.
+            if os.name != 'nt':
+                probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             probe.bind(('127.0.0.1', port))
         with pytest.raises(OSError):
             request(host.endpoint, '/api/state')
