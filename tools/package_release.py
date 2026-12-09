@@ -1,7 +1,8 @@
 """Build a source-only, reproducible release archive from an explicit allowlist."""
 from pathlib import Path
-import hashlib,json,zipfile
+import hashlib,json,zipfile,sys
 ROOT=Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(ROOT))
 def package(output=None):
     import os
     from gatecar_version import VERSION
