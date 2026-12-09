@@ -142,6 +142,7 @@ def test_default_workbench_calibration_collision_and_csv_in_browser(tmp_path):
                 simulation.locator('#startCollisionTest').click()
                 page.wait_for_function('Boolean(window.__gatecarWorkbench?.state?.collision)',polling=100,timeout=30000)
                 assert simulation.locator('#collisionSummary').inner_text().startswith('已碰撞并停止')
+                assert simulation.locator('#run').inner_text()=='重置后开始'
                 simulation.locator('#showCollisionPoint').click()
                 assert simulation.locator('#map').is_visible()
                 with page.expect_download() as download:
@@ -462,4 +463,30 @@ def test_workbench_state_updates_without_animation_frames(tmp_path):
                 page.wait_for_timeout(400)
                 request(app.kernel.root.get('application.workbench').endpoint,'/api/run',{})
                 page.wait_for_function('window.__gatecarWorkbench?.state?.state?.time_s>0.2',polling=100,timeout=8000)
+            finally:browser.close()
+
+
+def test_cached_page_restore_rebuilds_ui_without_resuming_driver(tmp_path):
+    playwright=pytest.importorskip('playwright.sync_api')
+    with Application(configuration(tmp_path),ROOT/'examples') as app:
+        endpoint=app.kernel.root.get('transport.http').endpoint
+        workbench=app.kernel.root.get('application.workbench')
+        with playwright.sync_playwright() as runtime:
+            browser=runtime.chromium.launch(headless=True)
+            try:
+                page=browser.new_page()
+                page.goto(endpoint)
+                page.wait_for_function('window.__gatecarWorkbench?.ready===true',polling=100)
+                request(workbench.endpoint,'/api/run',{})
+                page.evaluate("window.dispatchEvent(new PageTransitionEvent('pagehide',{persisted:true}))")
+                assert page.evaluate('window.__gatecarV2.diagnostics().closed')
+                with page.expect_navigation(wait_until='domcontentloaded'):
+                    page.evaluate("window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true}))")
+                page.wait_for_function('window.__gatecarWorkbench?.ready===true',polling=100)
+                assert not page.evaluate('window.__gatecarV2.diagnostics().closed')
+                deadline=time.monotonic()+8
+                while workbench.state()['workbench_running']:
+                    assert time.monotonic()<deadline
+                    page.wait_for_timeout(50)
+                assert not workbench.state()['workbench_running']
             finally:browser.close()

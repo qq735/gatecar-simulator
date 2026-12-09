@@ -176,6 +176,10 @@ export async function fetchJSON(url, options = {}) {
   return data;
 }
 
+function restoreCachedDocument(event) {
+  if (event.persisted) location.reload();
+}
+
 export async function boot(root = document.querySelector('[data-ui-root]')) {
   if (!root) throw Error('UI root missing');
   const errorOutput = document.querySelector('[data-ui-error]');
@@ -209,6 +213,9 @@ export async function boot(root = document.querySelector('[data-ui-root]')) {
     host.close();
   }
   window.addEventListener('pagehide', close);
+  // Cached documents retain a disposed host. Rebuild registrations on return;
+  // pagehide already paused the session, so restoring does not resume it.
+  window.addEventListener('pageshow', restoreCachedDocument);
   window.__gatecarV2 = host;
   await poll();
   return {host, close};

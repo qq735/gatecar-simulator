@@ -15,6 +15,10 @@ const calibrationKeys=Object.keys(calibrationDefaults);
 let calibrationSignature;
 const mutationControls=['driveModel','legacyCourse','gateMode','run','pause','reset','step20','mode','profile','speed','noise','left','right','controllerFile','collisionScenario','collisionSpeed','startCollisionTest','applyCalibration','restoreCalibration',...calibrationKeys];
 function lockControls(locked){for(const id of mutationControls)$(id).disabled=locked;$('stopRecording').disabled=locked||!snapshot?.recording;}
+function syncRunButton(){
+ const terminal=snapshot?.terminal||['completed','collision','stopped','timeout','off_track'].includes(snapshot?.status);
+ $('run').textContent=mutationPending?'请稍候…':terminal?'重置后开始':running?'运行中':snapshot?.status==='ready'?'开始':'继续';
+}
 function exclusive(action){
  mutationPending++;running=false;simDebt=0;lockControls(true);$('run').textContent='请稍候…';
  const task=mutationQueue.catch(()=>{}).then(async()=>{
@@ -23,7 +27,7 @@ function exclusive(action){
   busy=true;
   try{return await action();}finally{busy=false;}
  });
- mutationQueue=task.finally(()=>{mutationPending--;if(!mutationPending){lockControls(false);$('run').textContent=running?'运行中':'继续';}});
+ mutationQueue=task.finally(()=>{mutationPending--;if(!mutationPending){lockControls(false);syncRunButton();}});
  mutationQueue.catch(()=>{});
  return task;
 }
@@ -120,6 +124,7 @@ $('restoreCalibration').onclick=()=>{for(const key of calibrationKeys)$(key).val
 async function refreshTrack(){track=await api('/api/track');$('mapTitle').textContent=track.title+' · '+track.length_m.toFixed(2)+' m';scene3d?.setTrack(track);fit();}
 async function reset(){try{const settings=configuration();await exclusive(async()=>{snapshot=await api('/api/reset',settings);await refreshTrack();lastWall=performance.now();error('');update();draw();});}catch(e){error(e.message);}}
 function update(){if(!snapshot)return;
+ if(pluginHostOrigin){if(typeof snapshot.workbench_running==='boolean')running=snapshot.workbench_running;syncRunButton();}
  $('stopRecording').disabled=Boolean(mutationPending)||!snapshot.recording;
  $('recordingStatus').textContent=snapshot.recording_error||(snapshot.recording?'正在录制相机画面和轨迹。':snapshot.status==='ready'?'开始运行后自动录制。':'本次已结束，可在发车回放查看。');
 const s=snapshot.state,c=snapshot.config;syncVehicle(c);syncCalibration(c);updateCollisionReport();if(pluginHostOrigin){applyWorkbenchSection();window.parent.postMessage({type:'gatecar:workbench-state',ready:true,state:snapshot,running:Boolean(snapshot.workbench_running??running),page:$('codePanel').hidden?'simulation':'code'},pluginHostOrigin);} $('mode').value=c.mode;$('profile').value=c.profile;$('status').textContent=stateLabels[snapshot.status]||snapshot.status;$('modeBadge').textContent=snapshot.mode_label||$('mode').selectedOptions[0]?.textContent;$('time').textContent=s.time_s.toFixed(2)+' s';$('wheels').textContent=s.left_m_s.toFixed(2)+' / '+s.right_m_s.toFixed(2)+' m/s';$('motion').textContent=s.speed_m_s.toFixed(2)+' m/s / '+s.yawrate_deg_s.toFixed(1)+'°/s';$('progress').textContent=snapshot.progress_m.toFixed(2)+' / '+snapshot.route_length_m.toFixed(2)+' m';$('manualBox').hidden=c.mode!=='manual';$('modeNote').textContent=c.mode==='demo'?'演示读取已知路线，便于观察地图，不代表用户算法过关。':c.mode==='manual'?'左右轮可独立正转、反转；轮差直接决定偏航。':'控制器接收传感器并输出左右轮速度，不接收真实路线。';if(snapshot.user_controller)$('controllerInfo').textContent=(snapshot.user_controller.filename||snapshot.user_controller.name||'工作区')+' · SHA256 '+(snapshot.user_controller.sha256||'').slice(0,16);error(snapshot.error);$('contactWarning').textContent=snapshot.demonstration_warning+(snapshot.obstacle_contacts?.length?' 已记录砖障包络重合'+snapshot.obstacle_contacts.length+'次。':'');const a=$('camera').getContext('2d'),im=a.createImageData(80,60);snapshot.camera_gray.forEach((v,i)=>{im.data[i*4]=v;im.data[i*4+1]=v;im.data[i*4+2]=v;im.data[i*4+3]=255});a.putImageData(im,0,0);showVision(snapshot.vision);window.__threewheelTest={ready:true,state:snapshot,track,get3d:()=>scene3d?.diagnostics?.()||({ready:!!scene3d,viewMode,modelLoaded:scene3d?.modelLoaded||false}),setView:mode=>selectView(mode),getTiming:()=>({running,simDebt,networkRequests}),reset:async v=>exclusive(async()=>{snapshot=await api('/api/reset',v);update();draw();return snapshot;}),step:async ticks=>exclusive(async()=>{snapshot=await api('/api/step',{ticks});update();draw();return snapshot;})};}
