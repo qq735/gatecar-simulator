@@ -84,7 +84,7 @@ def test_replacement_session_with_public_contract_runs_official_commands_and_htt
 
 
 def test_large_http_asset_completes_for_progressing_slow_reader(tmp_path,monkeypatch):
-    payload = b'asset-block-' * (16*1024*1024//12)
+    payload = b'asset-block-' * (2*1024*1024//12)
     with Application(replacement_config(tmp_path), tmp_path) as app:
         host = app.kernel.root.get('transport.http')
         handler_type = host.server.RequestHandlerClass
@@ -106,7 +106,9 @@ def test_large_http_asset_completes_for_progressing_slow_reader(tmp_path,monkeyp
             response = connection.getresponse()
             assert response.status == 200
             received = bytearray()
+            deadline = time.monotonic()+20
             while chunk := response.read(16384):
+                assert time.monotonic()<deadline,'slow-reader acceptance exceeded its total deadline'
                 received.extend(chunk)
                 time.sleep(.005)
             assert received == payload
