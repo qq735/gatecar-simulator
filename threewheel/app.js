@@ -182,7 +182,9 @@ function applyWorkbenchSection(){
  }
 }
 if(pluginHostOrigin){
- window.addEventListener('pagehide',()=>{navigator.sendBeacon('/api/pause',new Blob(['{}'],{type:'application/json'}));});
+ let heartbeat;
+ try{heartbeat=new Worker('/plugins/workbench-heartbeat.js');}catch(e){console.warn('Independent workbench heartbeat unavailable:',e.message);}
+ window.addEventListener('pagehide',()=>{heartbeat?.postMessage('stop');heartbeat?.terminate();navigator.sendBeacon('/api/pause',new Blob(['{}'],{type:'application/json'}));});
  document.querySelector('.workspace-tabs').hidden=true;
  window.__gatecarHosted={
   async navigate(page,section){await bootReady;workbenchSection=section||'run';selectPanel(page==='code'?$('codeTab'):$('simulationTab'));applyWorkbenchSection();},

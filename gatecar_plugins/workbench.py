@@ -270,7 +270,7 @@ class Workbench:
         self.closed=False
         self._disposed=False
         self._lock=threading.RLock();self._request_lock=threading.Lock()
-        self._requests={};self._runner=None;self.error='';self._client_seen=time.monotonic()
+        self._requests={};self._runner=None;self.error='';self.pause_reason='';self._client_seen=time.monotonic()
         self.sim=SessionVehicle(commands,session,scheduler);self.sim.pause=self.pause
         self.plugins=WorkbenchRuntime(self.sim,legacy,updater,scope.kernel,distribution)
         self.hardware=Telemetry(store=replays)
@@ -318,6 +318,9 @@ class Workbench:
                 if path=='/api/state':
                     owner._client_seen=time.monotonic()
                     return self.json(owner.state())
+                if path=='/api/heartbeat':
+                    owner._client_seen=time.monotonic()
+                    return self.json(dict(ok=True))
                 return super().do_GET()
             def do_POST(self):
                 if not self.allowed():return
@@ -337,8 +340,12 @@ class Workbench:
                 return super().do_POST()
         class Server(_LoopbackHTTPServer):
             def service_actions(self):
-                if owner._runner is not None and owner._runner.is_alive() and time.monotonic()-owner._client_seen>5:
-                    owner.session.pause()
+                if owner._lock.acquire(blocking=False):
+                    try:
+                        if owner._runner is not None and owner._runner.is_alive() and time.monotonic()-owner._client_seen>5:
+                            owner.pause_reason='client-disconnected'
+                            owner.session.pause()
+                    finally:owner._lock.release()
                 if owner.plugins.lock.acquire(blocking=False):
                     try:owner.plugins.expire()
                     finally:owner.plugins.lock.release()
@@ -357,22 +364,26 @@ class Workbench:
     def state(self):
         state=self.sim.snapshot()
         return {**state,'session_state':self.session.state,'workbench_running':self.session.state=='running' or bool(self._runner and self._runner.is_alive()),
-                'workbench_error':self.error}
+                'workbench_error':self.error,'workbench_pause_reason':self.pause_reason}
 
     def run(self):
         with self._lock:
             if self.closed:raise RuntimeError('Workbench closed')
-            if self._runner is not None and self._runner.is_alive():return
-            self.error=''
             self._client_seen=time.monotonic()
+            if self._runner is not None and self._runner.is_alive():
+                if self.session.state=='running':return
+                self.pause(reason='restart')
+            self.error=''
+            self.pause_reason=''
             def drive():
                 try:self.scheduler.run(1_000_000)
                 except Exception as error:self.error=str(error)
             self._runner=threading.Thread(target=drive,name='gatecar-workbench-driver')
             self._runner.start()
 
-    def pause(self):
+    def pause(self,reason='requested'):
         with self._lock:
+            self.pause_reason=reason
             self.session.pause()
             runner=self._runner
             if runner is not None and runner is not threading.current_thread():
@@ -390,7 +401,7 @@ class Workbench:
         with self._lock:
             if getattr(self,'_disposed',False):return
             self.closed=True
-        self.pause()
+        self.pause(reason='closed')
         self.session.compatibility_call(lambda engine:engine.stop())
         self.server.shutdown();self.thread.join();self.server.server_close()
         with self._request_lock:pending=list(self._requests.items())

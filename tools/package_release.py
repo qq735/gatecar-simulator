@@ -48,7 +48,7 @@ def package(output=None):
     # configuration merely because it was never added to version control.
     required={'gatecar_plugins/assembly.py','gatecar_plugins/session.py','gatecar_plugins/simulation_contracts.py',
               'gatecar_plugins/application_commands.py','gatecar_plugins/transport.py','gatecar_plugins/ui.py',
-              'gatecar_plugins/builtin_services.py','gatecar_plugins/execution.py','gatecar_plugins/workbench.py','gatecar_plugins/workbench_plugins.py','gatecar_plugins/web/workbench-bridge.js',
+              'gatecar_plugins/builtin_services.py','gatecar_plugins/execution.py','gatecar_plugins/workbench.py','gatecar_plugins/workbench_plugins.py','gatecar_plugins/web/workbench-bridge.js','gatecar_plugins/web/workbench-heartbeat.js',
               'examples/desktop.json','examples/browser.json','examples/headless-minimal.json',
               'examples/headless-differential.json','examples/headless-steering.json'}
     for folder in ('gatecar_plugins/engines','examples/plugins/ui-default','examples/plugins/engine-minimal',

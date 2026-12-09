@@ -304,6 +304,11 @@ def test_ui_unload_and_tab_close_pause_driver_and_workbench_close_saves_recordin
                 page.goto(app.kernel.root.get('transport.http').endpoint)
                 page.wait_for_function('window.__gatecarWorkbench?.ready===true')
                 request(workbench.endpoint,'/api/run',{})
+                page.frame_locator('iframe[data-workbench-page="simulation"]').locator('body').evaluate('''() => {
+                    const until=performance.now()+6500;
+                    while(performance.now()<until){}
+                }''')
+                assert workbench.state()['workbench_running'], 'A busy renderer must not be treated as a closed client'
                 page.close()
                 deadline=time.monotonic()+8
                 while workbench.state()['workbench_running']:
