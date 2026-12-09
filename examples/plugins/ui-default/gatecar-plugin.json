@@ -1,0 +1,19 @@
+{
+  "schema": "gatecar.plugin.v2",
+  "id": "ui-default",
+  "name": "GateCar default application UI",
+  "version": "1.0.0",
+  "entry": "entry.py",
+  "requires": {"kernel": ">=2.0.0"},
+  "provides": [
+    {"name": "ui.shell", "version": "1.0.0"},
+    {"name": "ui.panel.controls", "version": "1.0.0"},
+    {"name": "ui.panel.state", "version": "1.0.0"},
+    {"name": "ui.panel.view3d", "version": "1.0.0"},
+    {"name": "ui.panel.replay", "version": "1.0.0"},
+    {"name": "ui.editor.controller", "version": "1.0.0"},
+    {"name": "ui.panel.modules", "version": "1.0.0"},
+    {"name": "ui.menu.distribution", "version": "1.0.0"}
+  ],
+  "inject": []
+}

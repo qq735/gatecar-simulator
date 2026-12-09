@@ -1,0 +1,21 @@
+{
+  "schema": "gatecar.application.v1",
+  "plugins": [
+    "plugins/engine-steering"
+  ],
+  "engine": "engine.steering",
+  "providers": {
+    "simulation.session": "gatecar.session",
+    "simulation.scheduler": "gatecar.batch",
+    "engine.steering": "engine-steering"
+  },
+  "session": {
+    "dt_s": 0.005,
+    "config": {
+      "mode": "demo"
+    }
+  },
+  "run": {
+    "ticks": 20
+  }
+}

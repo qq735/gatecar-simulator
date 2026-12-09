@@ -1,4 +1,9 @@
 """Versioned GateCar plugins, isolated from application engine internals."""
-from .runtime import PluginRuntime
-
 __all__ = ['PluginRuntime']
+
+
+def __getattr__(name):
+    if name == 'PluginRuntime':
+        from .runtime import PluginRuntime
+        return PluginRuntime
+    raise AttributeError(name)

@@ -1,0 +1,49 @@
+{
+  "schema": "gatecar.application.v1",
+  "plugins": [
+    "plugins/engine-differential",
+    "plugins/engine-steering",
+    "plugins/scene-room",
+    "plugins/gyro-noise",
+    "plugins/camera-delay",
+    "plugins/controller-shared",
+    "plugins/controller-workspace",
+    "plugins/ui-default"
+  ],
+  "engine": "engine.differential",
+  "providers": {
+    "engine.differential": "engine-differential",
+    "simulation.session": "gatecar.session",
+    "simulation.scheduler": "scheduler.realtime",
+    "application.host": "host.browser"
+  },
+  "session": {
+    "dt_s": 0.005,
+    "config": {
+      "mode": "demo"
+    }
+  },
+  "run": {
+    "ticks": 20
+  },
+  "builtins": [
+    "storage.file",
+    "application.telemetry",
+    "application.commands",
+    "ui.host",
+    "transport.http",
+    "distribution.local",
+    "updates.github",
+    "scheduler.realtime",
+    "legacy.host",
+    "host.browser"
+  ],
+  "parameters": {
+    "storage.file": {
+      "root": "$DATA/documents"
+    },
+    "transport.http": {
+      "port": 0
+    }
+  }
+}

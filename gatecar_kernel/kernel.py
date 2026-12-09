@@ -180,6 +180,19 @@ class Scope:
                 scope = scope.parent
             return result
 
+    def try_services(self, prefix=''):
+        """Return visible offers, or None while another thread changes lifecycle.
+
+        Hosts may keep a prior read-only catalog rather than blocking a worker
+        that the lifecycle thread is currently joining during disposal.
+        """
+        if not self.kernel._lock.acquire(blocking=False):
+            return None
+        try:
+            return {} if self.closed else self.services(prefix)
+        finally:
+            self.kernel._lock.release()
+
     def emit(self, event, *args):
         """Notifications flow from this scope to its ancestors, never to siblings."""
         with self.kernel._lock:
@@ -221,6 +234,7 @@ class Kernel:
         self._dispatching = 0
         self._waiting = {}
         self.events = deque(maxlen=200)
+        self._failed_cleanup = []
         self.root = Scope(self, 'app', providers=providers)
         self._scopes = [self.root]
 
@@ -341,6 +355,7 @@ class Kernel:
                 self._sync_result(callback())
             except BaseException as error:
                 self._record('cleanup-error', instance, str(error) or type(error).__name__)
+                self._failed_cleanup.append((instance,callback))
         instance.effects.clear()
         instance.listeners.clear()
         instance.values.clear()
@@ -401,7 +416,19 @@ class Kernel:
                 inject=[dict(name=x.name, version=x.version, optional=x.optional,
                     provider=(s.active[p.id].bindings[x.name].scope.path+'/'+s.active[p.id].bindings[x.name].spec.id
                               if p.id in s.active and s.active[p.id].bindings[x.name] is not None else None)) for x in p.inject]
-            ) for p in s.specs.values()]) for s in self._scopes], events=list(self.events))
+            ) for p in s.specs.values()]) for s in self._scopes], events=list(self.events), pending_cleanup=len(self._failed_cleanup))
+
+    def retry_cleanup(self):
+        """Retry failed disposers without losing their owned resource references."""
+        with self._change():
+            pending, self._failed_cleanup = self._failed_cleanup, []
+            for instance, callback in pending:
+                try: self._sync_result(callback())
+                except BaseException as error:
+                    self._failed_cleanup.append((instance,callback))
+                    self._record('cleanup-error',instance,str(error) or type(error).__name__)
+            return len(self._failed_cleanup)
 
     def close(self):
         self.root.close()
+        self.retry_cleanup()

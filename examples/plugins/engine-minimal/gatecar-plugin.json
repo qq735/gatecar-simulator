@@ -1,0 +1,10 @@
+{
+  "schema": "gatecar.plugin.v2",
+  "id": "engine-minimal",
+  "name": "Minimal bounded motion example",
+  "version": "1.0.0",
+  "entry": "entry.py",
+  "requires": {"kernel": ">=2.0.0"},
+  "provides": [{"name": "engine.minimal", "version": "1.0.0"}],
+  "inject": []
+}

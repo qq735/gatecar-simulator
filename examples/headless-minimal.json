@@ -1,0 +1,12 @@
+{
+  "schema": "gatecar.application.v1",
+  "plugins": ["plugins/engine-minimal"],
+  "providers": {
+    "engine.minimal": "engine-minimal",
+    "simulation.session": "gatecar.session",
+    "simulation.scheduler": "gatecar.batch"
+  },
+  "engine": "engine.minimal",
+  "session": {"dt_s": 0.005, "scene": {"boundary_m": 1}},
+  "run": {"ticks": 20, "command": {"speed_m_s": 1}}
+}

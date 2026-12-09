@@ -1,5 +1,7 @@
 # 统一 APP 与模块接入
 
+开发版默认入口已改用 [V2 配置装配](APP_ASSEMBLY.md)；本页的完整旧应用接口通过 --legacy 保留。`integrations/unified.py` 现在是可注入兼容代理，原双车型实现移入官方插件 `gatecar_plugins/engines/legacy_app.py`；默认 HTTP 宿主为 `gatecar_plugins/transport.py`。
+
 ## 启动与车辆模型
 
 根目录 `python start.py` 打开同一 APP。

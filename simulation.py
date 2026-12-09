@@ -146,73 +146,90 @@ class Simulation:
             self.active_gate_index=int(np.argmin(abs(diffs)))
         else:self.active_gate_index=0
         self.field=self.fields[self.active_gate_index]
+    def sample_cycle(self):
+        """Acquire the native delayed camera/ADC inputs before control."""
+        if self.status in ('passed','collision','off_track','stopped','timeout'):return None
+        c=self.cfg;self.status='running';new_frame=False
+        if self.tick%4==0 and not(c['camera_dropout_s']>=0 and self.time>=c['camera_dropout_s']):self.capture_camera()
+        while self.camera_queue and self.camera_queue[0][0]<=self.time+1e-8:
+            self.current_frame=self.camera_queue.popleft()[1];new_frame=True
+        self.update_active_gate();adc=self.sensor_adc();frame=self.current_frame
+        # User projects receive calibrated encoder counts without legacy speed remapping.
+        cp=c['counts_per_m'] if c['controller']=='user_code' else c['counts_per_m']/c['speed_scale']
+        i=dict(adc_l=adc[0],adc_r=adc[1],wheel_l=self.vl*DT*cp,wheel_r=self.vr*DT*cp,gyro_z=-math.degrees(self.yawrate),
+            visual_error=frame['error'],visual_element=self.element_code,frame_new=int(new_frame),line_valid=int(frame['line']),gap_hint=int(frame['gap']),arm=int(self.tick==0),
+            kill=int(c['kill_s']>=0 and self.time>=c['kill_s']),finish_mark=0)
+        return i
+
+    def control_cycle(self,i):
+        c=self.cfg
+        if c['controller']=='user_code':o=self.user_step(i)
+        elif c['controller']=='native_c':o=self.core.step(i)
+        else:o=self.reference(i)
+        return o
+
+    def advance_cycle(self,o):
+        """Advance one prepared native cycle, with gate and course constraints."""
+        c=self.cfg
+        self.output=o
+        if o['gate']!=self.previous_gate:
+            self.events.append(dict(t=round(self.time,3),event=GATES[o['gate']],fault=FAULTS[o['fault']]));self.previous_gate=o['gate']
+        if o['gate']==2:self.has_guided=True
+        if self.has_guided and o['gate']==4:self.clear_seen=True
+        if o['fault']:self.status='stopped';self.events.append(dict(t=round(self.time,3),event='故障锁存',fault=FAULTS[o['fault']]))
+        desired=math.radians(max(-35,min(35,(o['steer']-2975)/c['servo_units_per_degree'])))
+        alpha=1 if c['servo_time_ms']==0 else min(1,DT/(c['servo_time_ms']/1000))
+        self.steer+=(desired-self.steer)*alpha
+        old_v=(self.vl+self.vr)/2
+        for attr,key in [('vl','left_pwm'),('vr','right_pwm')]:
+            v=getattr(self,attr);target=o[key]/10000*c['motor_max_speed'] if o['enabled'] else 0
+            dv=np.clip((target-v)*DT/(c['motor_time_ms']/1000),-DT*8,DT*5);setattr(self,attr,float(v+dv))
+        v=(self.vl+self.vr)/2;self.yawrate=v/c['wheelbase']*math.tan(self.steer)
+        self.x+=v*math.cos(self.yaw)*DT;self.y+=v*math.sin(self.yaw)*DT;self.yaw+=self.yawrate*DT;self.tick+=1
+        self.progress,self.road_distance,self.route_index=self.course.locate([self.x,self.y],self.progress)
+        self.element_label,self.element_code=self.course.element(self.progress,self.route_index)
+        # Gate plane collision checks the swept vehicle centre/half-width against opening.
+        for gate_index,g in enumerate(self.gates):
+            gate_width=g.get('width',c['gate_width'])
+            tangent=np.array([math.cos(g['heading']),math.sin(g['heading'])]);normal=np.array([-tangent[1],tangent[0]])
+            delta=np.array([self.x,self.y])-np.array(g['centre']);gate_u=float(delta@tangent);gate_v=float(delta@normal)
+            previous_delta=delta-np.array([math.cos(self.yaw),math.sin(self.yaw)])*v*DT
+            previous_u=float(previous_delta@tangent)
+            if abs(gate_u)<=.10 and abs(gate_v)<.7:
+                relative=self.yaw-g['heading'];extent=.095*abs(math.cos(relative))+.20*abs(math.sin(relative))
+                clearance=gate_width/2-abs(gate_v)-extent
+                if abs(gate_v)<gate_width/2:self.minimum_gate_clearance=min(self.minimum_gate_clearance,clearance)
+                if clearance<0 and abs(gate_v)-extent<gate_width/2+.025:
+                    self.status='collision';self.events.append(dict(t=round(self.time,3),event=g.get('name','电磁门')+'门框碰撞',fault='车身外包络越界'))
+            if previous_u<=0<gate_u and abs(gate_v)<gate_width/2:
+                self.passed_gate=True
+                expected_lap=math.floor((self.progress-self.start_progress)/self.course.length)
+                key=(gate_index,expected_lap)
+                if key not in self.gate_passes:
+                    self.gate_passes.append(key);self.events.append(dict(t=round(self.time,3),event='通过 '+g.get('name','电磁门'),fault=''))
+        active=self.gates[self.active_gate_index] if self.gates else self.course.gate
+        tangent=np.array([math.cos(active['heading']),math.sin(active['heading'])]);normal=np.array([-tangent[1],tangent[0]])
+        delta=np.array([self.x,self.y])-np.array(active['centre']);gate_u=float(delta@tangent);gate_v=float(delta@normal)
+        self.max_speed_seen=max(self.max_speed_seen,v)
+        if self.cfg['course']=='gate_only' and gate_u>c['gap_length']/2+.8 and self.passed_gate:
+            self.status='passed';self.events.append(dict(t=round(self.time,3),event='完成穿门与出口段',fault=''))
+        if self.cfg['course']!='gate_only' and self.progress-self.start_progress>=self.course.length*int(c['laps']):
+            self.status='passed';self.events.append(dict(t=round(self.time,3),event='完成闭环整圈',fault=''))
+        if self.local_end_progress is not None and self.progress>=self.local_end_progress:
+            self.status='passed';self.events.append(dict(t=round(self.time,3),event='完成单门出口测试段',fault=''))
+        if self.road_distance>1.:self.status='off_track'
+        if self.time>=180:self.status='timeout'
+        row=self.telemetry();self.history.append(row)
+        if self.tick%4==0:self.trace.append([self.x,self.y])
+        return row
+
     def step(self,n=10):
         n=max(1,min(200,int(n)));samples=[]
         for _ in range(n):
-            if self.status in ['passed','collision','off_track','stopped','timeout']:break
-            c=self.cfg;self.status='running';new_frame=False
-            if self.tick%4==0 and not(c['camera_dropout_s']>=0 and self.time>=c['camera_dropout_s']):self.capture_camera()
-            while self.camera_queue and self.camera_queue[0][0]<=self.time+1e-8:
-                self.current_frame=self.camera_queue.popleft()[1];new_frame=True
-            self.update_active_gate();adc=self.sensor_adc();frame=self.current_frame
-            # User projects receive calibrated encoder counts without legacy speed remapping.
-            cp=c['counts_per_m'] if c['controller']=='user_code' else c['counts_per_m']/c['speed_scale']
-            i=dict(adc_l=adc[0],adc_r=adc[1],wheel_l=self.vl*DT*cp,wheel_r=self.vr*DT*cp,gyro_z=-math.degrees(self.yawrate),
-                visual_error=frame['error'],visual_element=self.element_code,frame_new=int(new_frame),line_valid=int(frame['line']),gap_hint=int(frame['gap']),arm=int(self.tick==0),
-                kill=int(c['kill_s']>=0 and self.time>=c['kill_s']),finish_mark=0)
-            if c['controller']=='user_code':o=self.user_step(i)
-            elif c['controller']=='native_c':o=self.core.step(i)
-            else:o=self.reference(i)
-            self.output=o
-            if o['gate']!=self.previous_gate:
-                self.events.append(dict(t=round(self.time,3),event=GATES[o['gate']],fault=FAULTS[o['fault']]));self.previous_gate=o['gate']
-            if o['gate']==2:self.has_guided=True
-            if self.has_guided and o['gate']==4:self.clear_seen=True
-            if o['fault']:self.status='stopped';self.events.append(dict(t=round(self.time,3),event='故障锁存',fault=FAULTS[o['fault']]))
-            desired=math.radians(max(-35,min(35,(o['steer']-2975)/c['servo_units_per_degree'])))
-            alpha=1 if c['servo_time_ms']==0 else min(1,DT/(c['servo_time_ms']/1000))
-            self.steer+=(desired-self.steer)*alpha
-            old_v=(self.vl+self.vr)/2
-            for attr,key in [('vl','left_pwm'),('vr','right_pwm')]:
-                v=getattr(self,attr);target=o[key]/10000*c['motor_max_speed'] if o['enabled'] else 0
-                dv=np.clip((target-v)*DT/(c['motor_time_ms']/1000),-DT*8,DT*5);setattr(self,attr,float(v+dv))
-            v=(self.vl+self.vr)/2;self.yawrate=v/c['wheelbase']*math.tan(self.steer)
-            self.x+=v*math.cos(self.yaw)*DT;self.y+=v*math.sin(self.yaw)*DT;self.yaw+=self.yawrate*DT;self.tick+=1
-            self.progress,self.road_distance,self.route_index=self.course.locate([self.x,self.y],self.progress)
-            self.element_label,self.element_code=self.course.element(self.progress,self.route_index)
-            # Gate plane collision checks the swept vehicle centre/half-width against opening.
-            for gate_index,g in enumerate(self.gates):
-                gate_width=g.get('width',c['gate_width'])
-                tangent=np.array([math.cos(g['heading']),math.sin(g['heading'])]);normal=np.array([-tangent[1],tangent[0]])
-                delta=np.array([self.x,self.y])-np.array(g['centre']);gate_u=float(delta@tangent);gate_v=float(delta@normal)
-                previous_delta=delta-np.array([math.cos(self.yaw),math.sin(self.yaw)])*v*DT
-                previous_u=float(previous_delta@tangent)
-                if abs(gate_u)<=.10 and abs(gate_v)<.7:
-                    relative=self.yaw-g['heading'];extent=.095*abs(math.cos(relative))+.20*abs(math.sin(relative))
-                    clearance=gate_width/2-abs(gate_v)-extent
-                    if abs(gate_v)<gate_width/2:self.minimum_gate_clearance=min(self.minimum_gate_clearance,clearance)
-                    if clearance<0 and abs(gate_v)-extent<gate_width/2+.025:
-                        self.status='collision';self.events.append(dict(t=round(self.time,3),event=g.get('name','电磁门')+'门框碰撞',fault='车身外包络越界'))
-                if previous_u<=0<gate_u and abs(gate_v)<gate_width/2:
-                    self.passed_gate=True
-                    expected_lap=math.floor((self.progress-self.start_progress)/self.course.length)
-                    key=(gate_index,expected_lap)
-                    if key not in self.gate_passes:
-                        self.gate_passes.append(key);self.events.append(dict(t=round(self.time,3),event='通过 '+g.get('name','电磁门'),fault=''))
-            active=self.gates[self.active_gate_index] if self.gates else self.course.gate
-            tangent=np.array([math.cos(active['heading']),math.sin(active['heading'])]);normal=np.array([-tangent[1],tangent[0]])
-            delta=np.array([self.x,self.y])-np.array(active['centre']);gate_u=float(delta@tangent);gate_v=float(delta@normal)
-            self.max_speed_seen=max(self.max_speed_seen,v)
-            if self.cfg['course']=='gate_only' and gate_u>c['gap_length']/2+.8 and self.passed_gate:
-                self.status='passed';self.events.append(dict(t=round(self.time,3),event='完成穿门与出口段',fault=''))
-            if self.cfg['course']!='gate_only' and self.progress-self.start_progress>=self.course.length*int(c['laps']):
-                self.status='passed';self.events.append(dict(t=round(self.time,3),event='完成闭环整圈',fault=''))
-            if self.local_end_progress is not None and self.progress>=self.local_end_progress:
-                self.status='passed';self.events.append(dict(t=round(self.time,3),event='完成单门出口测试段',fault=''))
-            if self.road_distance>1.:self.status='off_track'
-            if self.time>=180:self.status='timeout'
-            row=self.telemetry();self.history.append(row)
-            if self.tick%4==0:self.trace.append([self.x,self.y]);samples.append(row)
+            if self.status in ('passed','collision','off_track','stopped','timeout'):break
+            i=self.sample_cycle()
+            row=self.advance_cycle(self.control_cycle(i))
+            if self.tick%4==0:samples.append(row)
         return dict(state=self.snapshot(),samples=samples)
     def user_step(self,i):
         c=self.cfg

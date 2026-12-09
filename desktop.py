@@ -14,6 +14,8 @@ def main():
     parser.add_argument('--verify-window',action='store_true',help='Open the desktop window and close after UI readiness')
     parser.add_argument('--verify-output',type=Path)
     parser.add_argument('--data-dir',type=Path)
+    parser.add_argument('--config',type=Path,help='V2 application composition')
+    parser.add_argument('--legacy',action='store_true',help='Open the V1 compatibility application')
     parser.add_argument('--update-health',type=Path,help=argparse.SUPPRESS)
     args=parser.parse_args()
     if args.data_dir:os.environ['GATECAR_DATA_HOME']=str(args.data_dir.resolve())
@@ -23,6 +25,40 @@ def main():
         log=(BUILD_ROOT/'desktop.log').open('a',encoding='utf8',buffering=1)
         if sys.stdout is None:sys.stdout=log
         if sys.stderr is None:sys.stderr=log
+    if not args.legacy and not args.verify:
+        from gatecar_plugins.assembly import load
+        config=args.config or Path(__file__).resolve().parent/'examples/desktop.json'
+        report={}
+        with load(config) as app:
+            desktop=app.kernel.root.get('application.host')
+            def verify_assembled():
+                import time
+                try:
+                    deadline=time.monotonic()+45
+                    while time.monotonic()<deadline:
+                        if desktop.window.evaluate_js('Boolean(window.__gatecarV2 && window.__gatecarV2.diagnostics().mounts > 0)'):
+                            report.update(ok=True,desktop_window=True)
+                            if args.update_health:
+                                from gatecar_version import VERSION
+                                updater=app.kernel.root.get('application.updates')
+                                from gatecar_updates.manager import health_path
+                                path=health_path(args.update_health,updater.cache,DATA_ROOT)
+                                path.parent.mkdir(parents=True,exist_ok=True)
+                                path.write_text(json.dumps(dict(ok=True,version=VERSION)),encoding='utf-8')
+                            return
+                        time.sleep(.2)
+                    raise RuntimeError('桌面界面未就绪')
+                except Exception as error:
+                    report.update(ok=False,error=str(error))
+                    desktop.window.destroy()
+                finally:
+                    if args.verify_window: desktop.window.destroy()
+            if args.verify_window or args.update_health: desktop.run(verify_assembled)
+            else: desktop.run()
+        if args.verify_output:
+            args.verify_output.parent.mkdir(parents=True,exist_ok=True)
+            args.verify_output.write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding='utf-8')
+        return 0 if not (args.verify_window or args.update_health) or report.get('ok') else 1
     root=Path(__file__).resolve().parent
     sys.path.insert(0,str(root/'threewheel'))
     from threewheel.server import Server

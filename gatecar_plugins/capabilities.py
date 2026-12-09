@@ -7,8 +7,9 @@ def validate_requirements(requires):
         raise ValueError('requires 应为对象')
     if set(requires)-{'host','engines','capabilities'}:raise ValueError('requires 包含未知字段')
     engines = requires.get('engines', [])
-    if not isinstance(engines, list) or any(not isinstance(x, str) or x not in ENGINES for x in engines):
-        raise ValueError('requires.engines 应为 differential / front_steer 列表')
+    import re
+    if not isinstance(engines, list) or any(not isinstance(x, str) or not re.fullmatch(r'[a-z][a-z0-9_.-]{0,95}', x) for x in engines):
+        raise ValueError('requires.engines 应为车型标识列表')
     capabilities = requires.get('capabilities', [])
     if not isinstance(capabilities, list) or any(not isinstance(x, str) or not x for x in capabilities):
         raise ValueError('requires.capabilities 应为非空能力名称列表')

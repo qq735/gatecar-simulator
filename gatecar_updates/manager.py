@@ -21,6 +21,16 @@ VERSION_RE=re.compile(r'v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)')
 MAX_ASSET=1024**3
 
 
+def health_path(value, cache, app_data_root):
+    """Accept this updater's marker or the v1.3 installer handoff directory."""
+    from gatecar_plugins.paths import profile_root
+    path=Path(value).resolve()
+    roots=(Path(cache).resolve(),(profile_root('unified',app_data_root)/'app-updates').resolve())
+    if not any(path.is_relative_to(root) for root in roots):
+        raise ValueError('Invalid update health path')
+    return path
+
+
 def version(value):
     if not isinstance(value,str) or not VERSION_RE.fullmatch(value):raise ValueError('正式版本需要 vX.Y.Z')
     return tuple(map(int,VERSION_RE.fullmatch(value).groups()))

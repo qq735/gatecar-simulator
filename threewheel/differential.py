@@ -145,7 +145,7 @@ class Simulator:
         bridge=getattr(self,'plugin_bridge',None)
         return bridge.sensor_filter(self,values) if bridge else values
 
-    def workspace_command(self,pixels):
+    def workspace_inputs(self,pixels):
         c=self.config
         vision=self.workspace_vision
         new_frame=pixels is not None
@@ -165,6 +165,12 @@ class Simulator:
                     frame_id=vision['frame_id'],frame_time_s=vision['capture_time_s'],camera_gray=pixels)
         bridge=getattr(self,'plugin_bridge',None)
         if bridge:inputs=bridge.sensor_filter(self,inputs)
+        return inputs
+
+    def workspace_command(self,pixels,inputs=None):
+        c=self.config;vision=self.workspace_vision
+        new_frame=pixels is not None
+        if inputs is None:inputs=self.workspace_inputs(pixels)
         output=self.controller.step(inputs)
         if new_frame and output.get('vision'):
             debug=output['vision'].copy()
@@ -313,82 +319,100 @@ class Simulator:
         self.camera=frame
         return None
 
+    def sample_cycle(self):
+        """Acquire once at the beginning of a native cycle; no motion occurs."""
+        if self.status in ('completed','stopped','collision','timeout'):return None
+        if self.replay:self.replay.start()
+        self.status='running'
+        self._cycle_pixels=None
+        pixels=self.update_camera()
+        self._cycle_pixels=pixels
+        bridge=getattr(self,'plugin_bridge',None)
+        if bridge:bridge.before_control(self)
+        if self.config['mode']=='user_code':
+            return self.workspace_inputs(pixels) if self.workspace_active else self.sensors()
+        return dict(time_s=self.tick*DT,frame_new=self.camera_frame_new,
+                    camera_gray=self.camera.reshape(-1).tolist(),line_valid=self.line_valid,line_error=self.line_error)
+
+    def control_cycle(self,inputs):
+        c=self.config
+        if c['mode']=='demo':out=self.demo_command()
+        elif c['mode']=='manual':out=dict(left_speed_m_s=c['manual_left_m_s'],right_speed_m_s=c['manual_right_m_s'],enabled=True,fan=0)
+        elif self.workspace_active:out=self.workspace_command(self._cycle_pixels,inputs)
+        else:out=self.controller.step(inputs)
+        bridge=getattr(self,'plugin_bridge',None)
+        return bridge.control_filter(self,out) if bridge else out
+
     def step(self,ticks=10):
         ticks=max(1,min(400,int(ticks)))
         for _ in range(ticks):
-            if self.status in('completed','stopped','collision','timeout'):break
-            if self.replay:
-                self.replay.start()
-            self.status='running';c=self.config
-            pixels=None
+            if self.status in ('completed','stopped','collision','timeout'):break
             try:
-                pixels=self.update_camera()
-                bridge=getattr(self,'plugin_bridge',None)
-                if bridge:bridge.before_control(self)
-                if c['mode']=='demo':out=self.demo_command()
-                elif c['mode']=='manual':out=dict(left_speed_m_s=c['manual_left_m_s'],right_speed_m_s=c['manual_right_m_s'],enabled=True,fan=0)
-                elif self.workspace_active:out=self.workspace_command(pixels)
-                else:out=self.controller.step(self.sensors())
-                bridge=getattr(self,'plugin_bridge',None)
-                if bridge:out=bridge.control_filter(self,out)
+                inputs=self.sample_cycle()
+                out=self.control_cycle(inputs)
             except Exception as exc:
                 self.error=str(exc);self.vl=self.vr=0.;self.status='stopped'
                 if self.replay:
-                    self.replay.frame(pixels)
+                    self.replay.frame(getattr(self,'_cycle_pixels',None))
                     self.replay.close('controller_error')
                 break
-            if self.replay:
-                self.replay.frame(pixels)
-            self.fan=max(0.,min(1.,float(out.get('fan',0))))
-            for attr,key in(('vl','left_speed_m_s'),('vr','right_speed_m_s')):
-                target=max(-c['max_wheel_speed_m_s'],min(c['max_wheel_speed_m_s'],float(out[key])))if out['enabled']else 0.
-                if c['motor_deadzone'] and abs(target)<c['motor_deadzone']*c['max_wheel_speed_m_s']:
-                    target=0.
-                current=getattr(self,attr);alpha=1 if c['motor_tau_s']==0 else 1-math.exp(-DT/c['motor_tau_s'])
-                setattr(self,attr,current+(target-current)*alpha)
-            start=(self.x,self.y,self.yaw)
-            self.encoder_counts=[]
-            for index,speed in enumerate((self.vl,self.vr)):
-                count=self.encoder_remainder[index]+speed*DT*c['counts_per_m']
-                whole=math.trunc(count)
-                self.encoder_remainder[index]=count-whole
-                self.encoder_counts.append(whole)
-            elapsed=self.tick*DT
-            advance=self.world.sweep(start,self.vl,self.vr,c['track_width_m'],DT,c)
-            self.x,self.y,self.yaw=advance['pose']
-            self.yawrate=(self.vr-self.vl)/c['track_width_m']
-            if self.replay:
-                counts_per_step=DT*c['counts_per_m']
-                self.replay.sample(elapsed+DT*advance['fraction'],self.encoder_counts[0]/counts_per_step,
-                                   self.encoder_counts[1]/counts_per_step,math.degrees(self.yawrate),
-                                   final=advance['collision'] is not None)
-            clearance=advance['minimum_brick_clearance_m']
-            if clearance is not None:
-                self.minimum_brick_clearance_m=min(self.minimum_brick_clearance_m,clearance)
-            event=advance['collision']
-            self.tick+=1
-            if event:
-                speed=abs((self.vl+self.vr)/2)
-                self.collision=dict(kind=event['kind'],id=event['id'],point_m=event['point'],
-                                    part=event['part'],time_s=elapsed+event['contact_time_s'],
-                                    speed_m_s=speed,left_m_s=self.vl,right_m_s=self.vr,
-                                    yaw_rate_deg_s=math.degrees(self.yawrate))
-                self.status='collision'
-                self.error='检测到墙面接触，已停止。' if event['kind']=='wall' else '检测到砖障接触，已停止。'
-                self.vl=self.vr=self.yawrate=self.fan=0.
-                self.trace.append([self.x,self.y])
-                if event['kind']=='brick':
-                    self.active_obstacle_contacts=[event['id']]
-                    self.obstacle_contacts.append(dict(time_s=round(self.collision['time_s'],5),
-                                                       id=event['id'],action='接触停止'))
-            if c['mode']!='demo':self.progress,_=self.track.locate([self.x,self.y],self.progress)
-            if self.tick%4==0:self.trace.append([self.x,self.y])
-            if self.tick%10==0:self.history.append(self.telemetry())
-            if self.status=='running'and self.launch_done and self.progress-self.start_progress>=self.track.length-.06:self.status='completed'
-            if self.status=='running' and self.tick*DT>=180:self.status='timeout'
-            if self.replay and self.status!='running':
-                self.replay.close(self.status)
+            self.advance_cycle(out)
         return self.snapshot()
+
+    def advance_cycle(self,out):
+        """Commit one prepared 5 ms cycle including collision constraints."""
+        c=self.config;pixels=getattr(self,"_cycle_pixels",None)
+        if self.replay:
+            self.replay.frame(pixels)
+        self.fan=max(0.,min(1.,float(out.get('fan',0))))
+        for attr,key in(('vl','left_speed_m_s'),('vr','right_speed_m_s')):
+            target=max(-c['max_wheel_speed_m_s'],min(c['max_wheel_speed_m_s'],float(out[key])))if out['enabled']else 0.
+            if c['motor_deadzone'] and abs(target)<c['motor_deadzone']*c['max_wheel_speed_m_s']:
+                target=0.
+            current=getattr(self,attr);alpha=1 if c['motor_tau_s']==0 else 1-math.exp(-DT/c['motor_tau_s'])
+            setattr(self,attr,current+(target-current)*alpha)
+        start=(self.x,self.y,self.yaw)
+        self.encoder_counts=[]
+        for index,speed in enumerate((self.vl,self.vr)):
+            count=self.encoder_remainder[index]+speed*DT*c['counts_per_m']
+            whole=math.trunc(count)
+            self.encoder_remainder[index]=count-whole
+            self.encoder_counts.append(whole)
+        elapsed=self.tick*DT
+        advance=self.world.sweep(start,self.vl,self.vr,c['track_width_m'],DT,c)
+        self.x,self.y,self.yaw=advance['pose']
+        self.yawrate=(self.vr-self.vl)/c['track_width_m']
+        if self.replay:
+            counts_per_step=DT*c['counts_per_m']
+            self.replay.sample(elapsed+DT*advance['fraction'],self.encoder_counts[0]/counts_per_step,
+                               self.encoder_counts[1]/counts_per_step,math.degrees(self.yawrate),
+                               final=advance['collision'] is not None)
+        clearance=advance['minimum_brick_clearance_m']
+        if clearance is not None:
+            self.minimum_brick_clearance_m=min(self.minimum_brick_clearance_m,clearance)
+        event=advance['collision']
+        self.tick+=1
+        if event:
+            speed=abs((self.vl+self.vr)/2)
+            self.collision=dict(kind=event['kind'],id=event['id'],point_m=event['point'],
+                                part=event['part'],time_s=elapsed+event['contact_time_s'],
+                                speed_m_s=speed,left_m_s=self.vl,right_m_s=self.vr,
+                                yaw_rate_deg_s=math.degrees(self.yawrate))
+            self.status='collision'
+            self.error='检测到墙面接触，已停止。' if event['kind']=='wall' else '检测到砖障接触，已停止。'
+            self.vl=self.vr=self.yawrate=self.fan=0.
+            self.trace.append([self.x,self.y])
+            if event['kind']=='brick':
+                self.active_obstacle_contacts=[event['id']]
+                self.obstacle_contacts.append(dict(time_s=round(self.collision['time_s'],5),
+                                                   id=event['id'],action='接触停止'))
+        if c['mode']!='demo':self.progress,_=self.track.locate([self.x,self.y],self.progress)
+        if self.tick%4==0:self.trace.append([self.x,self.y])
+        if self.tick%10==0:self.history.append(self.telemetry())
+        if self.status=='running'and self.launch_done and self.progress-self.start_progress>=self.track.length-.06:self.status='completed'
+        if self.status=='running' and self.tick*DT>=180:self.status='timeout'
+        if self.replay and self.status!='running':
+            self.replay.close(self.status)
 
     def stop(self):
         self.status='stopped'

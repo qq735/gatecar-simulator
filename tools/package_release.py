@@ -14,11 +14,11 @@ def package(output=None):
     tracked=subprocess.check_output(['git','ls-files','-z'],cwd=ROOT).decode('utf8').split('\0')
     root_names={'app_paths.py','gatecar_version.py','course.py','reference_course.py','room_course.py','simulation.py','native_core.py',
                 'user_controller.py','server.py','start.py','start.sh','desktop.py','core_bridge.c','room_track.json',
-                'requirements.txt','README.md','NOTICE.md','LICENSE','使用教程.html'}
+                'requirements.txt','requirements-desktop.txt','requirements-dev.txt','README.md','NOTICE.md','LICENSE','使用教程.html'}
     modules={'collision.py','controller_worker.py','demo_avoidance.py','differential.py','hardware_link.py',
              'replay_store.py','server.py','sim_replay.py','start.py','track.py','workspace_controller.py','example_controller.py'}
-    doc_names={'UNIFIED_APP.md','CODE_IMPORT.md','中文使用教程.md','RELEASE_NOTES.md','PLUGIN_DEVELOPMENT.md','PLUGIN_KERNEL.md','SCENE_PLUGINS.md','SENSOR_PLUGINS.md','CONTROLLER_PLUGINS.md','APP_UPDATES.md'}
-    tool_names={'tools/create_plugin.py'}
+    doc_names={'UNIFIED_APP.md','CODE_IMPORT.md','中文使用教程.md','RELEASE_NOTES.md','PLUGIN_DEVELOPMENT.md','PLUGIN_KERNEL.md','SCENE_PLUGINS.md','SENSOR_PLUGINS.md','CONTROLLER_PLUGINS.md','APP_UPDATES.md','PLUGIN_ASSEMBLY_PLAN.md','APP_ASSEMBLY.md','ENGINES.md','UI_V2.md'}
+    tool_names={'tools/create_plugin.py','tools/verify_assembled_desktop.py'}
     asset_roots={'control_src','sdk','examples','web','gatecar_plugins','gatecar_kernel','gatecar_updates','integrations'}
     asset_extensions={'.py','.c','.cpp','.h','.js','.css','.html','.json','.glb','.svg','.png','.jpg','.md','.txt','.ps1'}
     files=set()
@@ -44,6 +44,20 @@ def package(output=None):
             if str(ROOT).encode('utf8') in raw or str(ROOT).replace('\\','/').encode('utf8') in raw:
                 raise ValueError('Build workspace path in release asset: '+name)
             files.add(p)
+    # Do not silently publish a source release missing a newly added package or
+    # configuration merely because it was never added to version control.
+    required={'gatecar_plugins/assembly.py','gatecar_plugins/session.py','gatecar_plugins/simulation_contracts.py',
+              'gatecar_plugins/application_commands.py','gatecar_plugins/transport.py','gatecar_plugins/ui.py',
+              'gatecar_plugins/builtin_services.py','gatecar_plugins/execution.py',
+              'examples/desktop.json','examples/browser.json','examples/headless-minimal.json',
+              'examples/headless-differential.json','examples/headless-steering.json'}
+    for folder in ('gatecar_plugins/engines','examples/plugins/ui-default','examples/plugins/engine-minimal',
+                   'examples/plugins/engine-differential','examples/plugins/engine-steering'):
+        required.update(p.relative_to(ROOT).as_posix() for p in (ROOT/folder).rglob('*')
+                        if p.is_file() and p.suffix.lower() in asset_extensions and '__pycache__' not in p.parts)
+    included={p.relative_to(ROOT).as_posix() for p in files}
+    missing=required-included
+    if missing:raise ValueError('Required runtime assets are missing or untracked: '+', '.join(sorted(missing)))
     with zipfile.ZipFile(dest,'w',zipfile.ZIP_DEFLATED,compresslevel=9) as z:
         for p in sorted(files):
             info=zipfile.ZipInfo('gatecar-simulator/'+p.relative_to(ROOT).as_posix(),date_time=(2026,11,15,0,0,0))

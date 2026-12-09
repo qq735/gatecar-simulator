@@ -4,7 +4,9 @@
 
 当前采用微内核、插件运行时与双车型适配层组合的结构：场地、传感器处理链和控制算法可按需安装与组合，已有 V1 命令、面板、主题和车模插件继续兼容。应用内还可检查正式版本并下载更新；Windows EXE 支持退出安装、健康检查与失败回滚。
 
-**当前正式版：[v1.3.0](https://github.com/qq735/gatecar-simulator/releases/tag/v1.3.0)** · [下载 Windows EXE](https://github.com/qq735/gatecar-simulator/releases/latest/download/GateCar.exe) · [下载跨平台源码包](https://github.com/qq735/gatecar-simulator/releases/latest/download/gatecar-simulator.zip) · [版本说明](docs/RELEASE_NOTES.md)
+**v1.4.0 配置装配入口**：车型引擎、运行会话、调度、存储、HTTP、桌面、分发、更新及 V2 界面贡献均可选择提供者。`python start.py` 启动新浏览器组合，`python desktop.py` 启动桌面组合；无界面运行用 `python start.py --config examples/headless-differential.json`。原完整界面可加 `--legacy`。配置、替换边界和验收见 [应用装配](docs/APP_ASSEMBLY.md)。旧接口与历史架构说明在下方保留。
+
+**当前版本：[v1.4.0](https://github.com/qq735/gatecar-simulator/releases/tag/v1.4.0)** · [下载 Windows EXE](https://github.com/qq735/gatecar-simulator/releases/latest/download/GateCar.exe) · [下载跨平台源码包](https://github.com/qq735/gatecar-simulator/releases/latest/download/gatecar-simulator.zip) · [版本说明](docs/RELEASE_NOTES.md)
 
 ![三轮车仿真与发车回放：3D 房间赛道、相机画面和行驶轨迹](docs/threewheel-preview.png)
 
@@ -29,7 +31,7 @@ python -m pip install -r requirements.txt
 python start.py
 ```
 
-浏览器打开同一 APP，默认地址为 `http://127.0.0.1:8890`；端口占用时自动尝试后续端口，以终端打印地址为准。Linux / macOS 使用源码包，本版未提供这两个平台的原生桌面安装包。
+浏览器打开终端打印的本机地址；默认由系统分配可用端口。Linux / macOS 使用源码包，本版未提供这两个平台的原生桌面安装包。
 
 Windows 也可用源码启动：安装 Python 时勾选 **Add Python to PATH**，解压源码包后执行 `python start.py`。首次缺少依赖时，启动器会创建 `.venv` 并联网安装根目录 `requirements.txt` 中的依赖；后续使用本机依赖，前端不依赖在线 CDN。
 
@@ -59,7 +61,7 @@ Windows 也可用源码启动：安装 Python 时勾选 **Add Python to PATH**�
 
 v1.3.0 包含 V2 服务插件与作用域微内核；契约、兼容范围和示例见 [微内核指南](docs/PLUGIN_KERNEL.md)。
 
-## 当前架构
+## v1.3.0 架构记录（当前装配见上方指南）
 
 桌面与浏览器共用 HTTP 服务和仿真界面。`PluginRuntime` 装配微内核、V1/V2 插件宿主及各类插件管理器；`UnifiedSimulator` 通过适配层把插件能力接到两种原生车型，保留各自的运动、传感器和碰撞实现。
 

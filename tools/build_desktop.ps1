@@ -11,7 +11,18 @@ try {
     }
     $bundleArgs = @('-m','PyInstaller','--noconfirm','--clean','--onefile','--windowed','--name','GateCar','--paths','threewheel',
         '--collect-all','webview','--hidden-import','integrations.unified','--hidden-import','simulation',
-        '--hidden-import','threewheel.server')
+        '--hidden-import','threewheel.server','--collect-submodules','gatecar_plugins',
+        '--collect-submodules','gatecar_kernel')
+    # Entries in V2 manifests are executed from files, so the static import scan
+    # cannot discover every dependency. Collect the complete implementation
+    # packages above and verify their configuration/data inputs before freezing.
+    foreach ($asset in @('examples/desktop.json','examples/browser.json','examples/headless-differential.json',
+                         'examples/headless-steering.json','examples/headless-minimal.json',
+                         'examples/plugins/ui-default/entry.py','examples/plugins/ui-default/shell.html',
+                         'threewheel/view3d.js','threewheel/vendor/three.module.js',
+                         'threewheel/assets/vehicle_threewheel.glb','web/assets/vehicle.glb')) {
+        if (-not (Test-Path -LiteralPath $asset -PathType Leaf)) { throw "Missing application composition asset: $asset" }
+    }
     foreach ($asset in @('threewheel/assets','threewheel/vendor','threewheel/data','threewheel/sdk','threewheel/examples','gatecar_plugins/web','gatecar_updates','control_src','sdk','examples','web/assets')) {
         $bundleArgs += @('--add-data',($asset+';'+$asset))
     }

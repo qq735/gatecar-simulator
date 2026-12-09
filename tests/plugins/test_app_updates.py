@@ -16,7 +16,27 @@ import zipfile
 
 import pytest
 
+
+def test_health_handoff_accepts_current_and_legacy_cache_only(tmp_path,monkeypatch):
+    from gatecar_updates.manager import health_path
+    monkeypatch.delenv('GATECAR_PLUGIN_HOME',raising=False)
+    data=tmp_path/'data'
+    current=data/'build/updates/app-updates'
+    legacy=data/'build/plugin-profile/app-updates'
+    for root in (current,legacy):
+        marker=root/'installer.health.json'
+        assert health_path(marker,current,data)==marker.resolve()
+    with pytest.raises(ValueError,match='Invalid update health path'):
+        health_path(data/'user-config.json',current,data)
+    with pytest.raises(ValueError):
+        health_path(legacy/'../outside.health.json',current,data)
+    external=tmp_path/'custom-plugins'
+    monkeypatch.setenv('GATECAR_PLUGIN_HOME',str(external))
+    marker=external/'unified/app-updates/installer.health.json'
+    assert health_path(marker,current,data)==marker.resolve()
+
 from gatecar_updates.manager import API,Client,REPOSITORY,Updater,digest
+from gatecar_version import VERSION
 
 ROOT=Path(__file__).resolve().parents[2]
 
@@ -41,7 +61,8 @@ def remote():
     server=ThreadingHTTPServer(('127.0.0.1',0),Handler);server.slow=False;server.payload=payload
     filename='gatecar-simulator.zip'
     server.checksum=(hashlib.sha256(payload).hexdigest()+'  '+filename+'\n').encode()
-    tag='v1.3.1'
+    major,minor,patch=map(int,VERSION.split('.'))
+    tag=f'v{major}.{minor}.{patch+1}'
     server.release=dict(tag_name=tag,html_url='https://github.com/'+REPOSITORY+'/releases/tag/'+tag,
                         body='更新说明',draft=False,prerelease=False,assets=[
                             dict(name=name,size=size,state='uploaded',browser_download_url='https://github.com/'+REPOSITORY+'/releases/download/'+tag+'/'+name)
@@ -80,7 +101,7 @@ def test_release_check_download_checksum_and_settings_roundtrip(remote,tmp_path)
 
 def test_current_release_does_not_offer_download(remote,tmp_path):
     server,client=remote
-    updater=Updater(tmp_path,client=client,current='1.3.1',desktop=False)
+    updater=Updater(tmp_path,client=client,current=server.release['tag_name'].removeprefix('v'),desktop=False)
     updater.check();assert finish(updater)['status']=='current'
     with pytest.raises(ValueError):updater.download()
     assert not updater.cache.exists()
