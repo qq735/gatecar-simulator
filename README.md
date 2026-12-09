@@ -140,6 +140,6 @@ python test_multigate.py
 
 原版浏览器验证需先启动对应服务，然后安装 `requirements-dev.txt` 并执行 `python browser_multigate_qa.py`。浏览器可通过环境变量 `GATECAR_BROWSER` 指定 Edge/Chrome 可执行文件。
 
-源码 ZIP 只含运行源码、SDK、示例、地图、GLB、前端库及说明，不含测试/发布工具、导入项目、日志、本机用户路径或编译库。Windows EXE 作为独立附件提供。仓库开发者可运行 `python tools/package_release.py` 生成源码包；桌面构建见 [统一 APP 与模块接入](docs/UNIFIED_APP.md)。
+源码 ZIP 包含运行源码、SDK、示例、地图、GLB、前端库、插件开发指南和 `tools/create_plugin.py` 脚手架；不含测试/发布工具、导入项目、日志、本机用户路径或编译库。Windows EXE 作为独立附件提供。仓库开发者可运行 `python tools/package_release.py` 生成源码包；桌面构建见 [统一 APP 与模块接入](docs/UNIFIED_APP.md)。
 
 来源和许可证见 [NOTICE.md](NOTICE.md)。
