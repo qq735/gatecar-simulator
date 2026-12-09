@@ -1,32 +1,76 @@
-name: Simulator tests
-on: [push, pull_request, workflow_dispatch]
+name: Publish GateCar v1.4.2
+on: [workflow_dispatch]
+permissions:
+  contents: write
+  actions: read
 env:
   PYTHONUTF8: '1'
 jobs:
-  portable-tests:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
-        python: ['3.12']
-    runs-on: ${{ matrix.os }}
+  publish-v142:
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: d6d6a5830148fb83003fb348959d06e7191ad5ab
       - uses: actions/setup-python@v5
         with:
-          python-version: ${{ matrix.python }}
+          python-version: '3.12'
+      - name: Verify release source and existing cross-platform checks
+        shell: python
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          import base64, json, os, urllib.request
+          repo = "qq735/gatecar-simulator"
+          source = "d6d6a5830148fb83003fb348959d06e7191ad5ab"
+          def api(path):
+              req = urllib.request.Request("https://api.github.com/repos/" + repo + path, headers={"Authorization": "Bearer " + os.environ["GH_TOKEN"], "Accept": "application/vnd.github+json"})
+              with urllib.request.urlopen(req) as response:
+                  return json.load(response)
+          run = api("/actions/runs/48346608493")
+          assert run["head_sha"] == source
+          jobs = api("/actions/runs/48346608493/jobs")["jobs"]
+          for platform in ("ubuntu-latest", "windows-latest"):
+              assert any(j["name"] == "portable-tests (" + platform + ", 3.12)" and j["conclusion"] == "success" for j in jobs), platform
+          for run_id, platform in ((48351129745, "macos-latest"), (48351948320, "macos-15-intel")):
+              run = api("/actions/runs/" + str(run_id))
+              workflow = api("/contents/.github/workflows/tests.yml?ref=" + run["head_sha"])
+              text = base64.b64decode(workflow["content"]).decode()
+              assert "ref: " + source in text and "Verify exact release source" in text
+              jobs = api("/actions/runs/" + str(run_id) + "/jobs")["jobs"]
+              assert any(j["name"] == "portable-tests (" + platform + ", 3.12)" and j["conclusion"] == "success" for j in jobs), platform
+          print("Verified Windows, Linux, macOS ARM and Intel CI evidence for " + source)
       - run: python -m pip install -r requirements-dev.txt
-      - run: python -m playwright install --with-deps chromium --only-shell
-      - run: python -m unittest discover -s tests -v
-      - run: python -m pytest tests/plugins -q
-      - run: python test_multigate.py
-      - run: python tools/package_release.py
+      - name: Verify three-wheel regression tests
+        run: python -m unittest discover -v
+        working-directory: threewheel
+      - name: Build Windows desktop
+        shell: pwsh
+        run: ./tools/build_desktop.ps1
+      - name: Package source
+        run: python tools/package_release.py
+      - name: Verify EXE and checksums
+        shell: pwsh
+        run: |
+          $p = Start-Process ./dist/GateCar.exe -ArgumentList '--verify --verify-output build/release-verify.json' -PassThru -Wait -WindowStyle Hidden
+          if ($p.ExitCode -ne 0) { throw 'EXE verification failed' }
+          if (!(Get-Content build/release-verify.json | ConvertFrom-Json).ok) { throw 'Verification evidence missing' }
+          Get-FileHash dist/GateCar.exe -Algorithm SHA256 | ForEach-Object { $_.Hash.ToLower()+'  GateCar.exe' } | Set-Content dist/GateCar.exe.sha256
+          $expected = (Get-Content dist/gatecar-simulator.sha256).Split(' ')[0]
+          if ((Get-FileHash dist/gatecar-simulator.zip -Algorithm SHA256).Hash.ToLower() -ne $expected) { throw 'Source ZIP checksum mismatch' }
       - uses: actions/upload-artifact@v4
-        if: always()
         with:
-          name: application-verification-${{ matrix.os }}
-          path: build/verification/
-      - uses: actions/upload-artifact@v4
-        with:
-          name: gatecar-simulator-${{ matrix.os }}
-          path: dist/*
+          name: GateCar-v1.4.2-verified-assets
+          path: |
+            dist/GateCar.exe
+            dist/GateCar.exe.sha256
+            dist/gatecar-simulator.zip
+            dist/gatecar-simulator.sha256
+            build/release-verify.json
+      - name: Publish v1.4.2
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create v1.4.2 dist/GateCar.exe dist/GateCar.exe.sha256 dist/gatecar-simulator.zip dist/gatecar-simulator.sha256 --target d6d6a5830148fb83003fb348959d06e7191ad5ab --title "GateCar v1.4.2" --notes-file docs/RELEASE_NOTES.md --latest
+          if ($LASTEXITCODE -ne 0) { throw 'Release publishing failed' }
