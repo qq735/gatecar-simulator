@@ -1,5 +1,6 @@
 """HTTP host with revocable registrations and owned thread/socket lifetime."""
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from socketserver import TCPServer
 import json
 import threading
 from urllib.parse import urlsplit, parse_qs
@@ -7,6 +8,14 @@ from urllib.parse import urlsplit, parse_qs
 
 class RouteUnavailable(Exception):
     pass
+
+
+class _LoopbackHTTPServer(ThreadingHTTPServer):
+    def server_bind(self):
+        # This host binds a numeric loopback address. HTTPServer's reverse DNS
+        # lookup can block macOS startup and supplies no information we need.
+        TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
 
 
 class Routes:
@@ -136,7 +145,7 @@ class HTTPHost:
                 self.send_header('Content-Length',str(len(value))); self.send_header('Cache-Control','no-store')
                 if csp: self.send_header('Content-Security-Policy',csp)
                 self.end_headers(); self.wfile.write(value)
-        self.server = ThreadingHTTPServer(('127.0.0.1',port), Handler)
+        self.server = _LoopbackHTTPServer(('127.0.0.1',port), Handler)
         self.server.daemon_threads = True
         self.thread = threading.Thread(target=self.server.serve_forever, name='gatecar-http')
         try: self.thread.start()

@@ -40,6 +40,16 @@ def request(endpoint, path, value=None):
         connection.close()
 
 
+def test_numeric_loopback_host_starts_without_reverse_dns(tmp_path, monkeypatch):
+    def reject_lookup(*args):
+        raise AssertionError('Numeric loopback startup must not depend on DNS')
+    monkeypatch.setattr(socket, 'getfqdn', reject_lookup)
+    with Application(config('browser.json', tmp_path), ROOT/'examples') as app:
+        host = app.kernel.root.get('transport.http')
+        assert host.server.server_name == '127.0.0.1'
+        assert request(host.endpoint, '/api/state')[0] == 200
+
+
 @pytest.mark.parametrize('name', ['headless-minimal.json', 'headless-differential.json', 'headless-steering.json'])
 def test_official_headless_compositions_run_same_entrypoint(name):
     with load(ROOT/'examples'/name) as app:
@@ -134,6 +144,7 @@ def test_composed_browser_controls_and_plugin_unload(tmp_path):
                 page_errors = []
                 console_errors = []
                 page.on('pageerror', lambda error: page_errors.append(str(error)))
+                page.on('requestfailed', lambda request: page_errors.append(request.url+': '+str(request.failure)))
                 page.on('console', lambda message: console_errors.append(message.text) if message.type == 'error' else None)
                 page.goto(host.endpoint)
                 page.wait_for_load_state('networkidle')
