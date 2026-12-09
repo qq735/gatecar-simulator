@@ -4,7 +4,7 @@
 
 当前采用微内核、插件运行时与双车型适配层组合的结构：场地、传感器处理链和控制算法可按需安装与组合，已有 V1 命令、面板、主题和车模插件继续兼容。应用内还可检查正式版本并下载更新；Windows EXE 支持退出安装、健康检查与失败回滚。
 
-**v1.4.0 配置装配入口**：车型引擎、运行会话、调度、存储、HTTP、桌面、分发、更新及 V2 界面贡献均可选择提供者。`python start.py` 启动新浏览器组合，`python desktop.py` 启动桌面组合；无界面运行用 `python start.py --config examples/headless-differential.json`。原完整界面可加 `--legacy`。配置、替换边界和验收见 [应用装配](docs/APP_ASSEMBLY.md)。旧接口与历史架构说明在下方保留。
+**v1.4.0 配置装配入口**：车型引擎、运行会话、调度、存储、HTTP、桌面、分发、更新及 V2 界面贡献均可选择提供者。`python start.py` 启动新浏览器组合，`python desktop.py` 启动桌面组合；无界面运行用 `python start.py --config examples/headless-differential.json`。原完整界面可加 `--legacy`。配置、替换边界和验收见 [应用装配](docs/APP_ASSEMBLY.md)。原版接口参考见下方。
 
 **当前版本：[v1.4.0](https://github.com/qq735/gatecar-simulator/releases/tag/v1.4.0)** · [下载 Windows EXE](https://github.com/qq735/gatecar-simulator/releases/latest/download/GateCar.exe) · [下载跨平台源码包](https://github.com/qq735/gatecar-simulator/releases/latest/download/gatecar-simulator.zip) · [版本说明](docs/RELEASE_NOTES.md)
 
@@ -59,46 +59,6 @@ Windows 也可用源码启动：安装 Python 时勾选 **Add Python to PATH**�
 
 构建步骤、数据存储位置和完整插件兼容范围见 [统一 APP 与模块接入](docs/UNIFIED_APP.md)。三轮车型说明见 [三轮版说明](threewheel/README.md)，参与修改见 [参与开发](CONTRIBUTING.md)。
 
-v1.3.0 包含 V2 服务插件与作用域微内核；契约、兼容范围和示例见 [微内核指南](docs/PLUGIN_KERNEL.md)。
-
-## v1.3.0 架构记录（当前装配见上方指南）
-
-桌面与浏览器共用 HTTP 服务和仿真界面。`PluginRuntime` 装配微内核、V1/V2 插件宿主及各类插件管理器；`UnifiedSimulator` 通过适配层把插件能力接到两种原生车型，保留各自的运动、传感器和碰撞实现。
-
-![GateCar v1.3.0 模块装配关系与仿真步进数据流](docs/architecture-v1.3.0.png)
-
-<details>
-<summary>查看 Mermaid 结构图</summary>
-
-```mermaid
-flowchart TD
-    A["入口：桌面 EXE / 浏览器"] --> B["HTTP 服务与仿真界面"]
-    B --> C["统一仿真层 UnifiedSimulator"]
-    B --> D["插件运行时 PluginRuntime"]
-    D --> E["微内核：依赖、作用域、生命周期"]
-    D --> F["V1 兼容宿主"]
-    D --> G["V2 场地 / 传感器 / 控制器"]
-    G --> C
-    C --> H["三轮差速引擎"]
-    C --> I["原版舵机转向引擎"]
-    D --> J["插件市场与安装"]
-    D --> K["应用更新服务"]
-```
-
-</details>
-
-| 模块 | 职责 |
-| --- | --- |
-| `gatecar_kernel/` | 服务注册、版本与依赖检查、作用域、启停联动和资源清理；不依赖仿真、HTTP 或市场 |
-| `gatecar_plugins/` | 插件运行时、V1/V2 宿主、能力检查、场地/传感器/控制器管理、市场与 HTTP 接口 |
-| `integrations/` | 统一仿真入口，以及场地、传感器和控制器对两种车型的适配 |
-| `threewheel/` | 三轮差速仿真，以及当前统一应用的 HTTP 服务和主要界面 |
-| 根目录 `simulation.py` 等 | 原版舵机转向仿真、场地与原生控制桥接 |
-| `gatecar_updates/` | 应用正式版本检查、下载校验、Windows 安装助手与回滚 |
-| `examples/plugins/`、`tools/create_plugin.py` | 插件示例与开发脚手架 |
-
-仿真步进的数据流为：**场地 → 原生传感器采样 → 传感器处理链 → 用户控制器子进程 → 原生运动与碰撞 → 界面及回放**。这里描述用户代码模式；理想路线演示、手动和内置参考模式仍有各自的控制路径。插件不绕过原生碰撞检查，用户算法不接收车辆真实位置或理想路线真值。
-
 ## 插件范围
 
 V1 使用 `gatecar.plugin.v1`，保留已有扩展 API；V2 使用 `gatecar.plugin.v2`，通过 `provides` / `inject` 声明服务和依赖。V2 的作用域用于服务可见性隔离，生命周期负责依赖启停与已登记资源的清理。
@@ -114,9 +74,9 @@ V1 使用 `gatecar.plugin.v1`，保留已有扩展 API；V2 使用 `gatecar.plug
 
 场地、传感器与控制器可组合，是否适用于某车型取决于插件声明及实际使用的能力。三轮差速与原版舵机转向保留各自原生接口，不会互相伪造磁传感器或驱动能力。场地、处理链和控制器的当前选择属于会话；插件启用状态持久化。应用或重载这些能力会暂停、复位仿真，不提供运行中车辆状态的无缝迁移。
 
-**目前完成的是主要扩展能力的插件化。** 车型物理引擎、碰撞核心、HTTP 服务和桌面外壳仍由应用固定装配；V2 面板等 UI 能力尚未迁移，继续使用 V1。插件入口属于可信本机代码，控制器子进程用于超时及故障隔离，不是 OS 安全沙箱。
+车型引擎、运行会话、调度、存储、HTTP、桌面宿主、更新及 V2 界面贡献现可通过插件和配置装配；服务契约、默认组合和替换边界见 [应用装配](docs/APP_ASSEMBLY.md)。插件入口属于可信本机代码，控制器子进程用于超时及故障隔离，不是 OS 安全沙箱。
 
-[应用更新](docs/APP_UPDATES.md)是单独的应用服务，不属于新的插件类型：仅检查固定 GitHub 仓库的正式 Release，下载后做 SHA-256 完整性校验。Windows 冻结 EXE 可确认退出并安装，保留数据根与旧 EXE 备份，健康检查失败时尝试回滚；源码版提供已校验下载，按升级指南迁移。
+[应用更新](docs/APP_UPDATES.md)由可替换的 `application.updates` 服务提供；官方实现检查本 GitHub 仓库的正式 Release，下载后做 SHA-256 完整性校验。Windows 冻结 EXE 可确认退出并安装，保留数据根与旧 EXE 备份，健康检查失败时尝试回滚；源码版提供已校验下载，按升级指南迁移。
 
 ## 原版模型和接口参考
 
