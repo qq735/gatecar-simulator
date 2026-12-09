@@ -119,8 +119,7 @@ def test_default_desktop_exposes_both_vehicles_and_full_feature_navigation(tmp_p
                 browser.close()
 
 
-@pytest.mark.parametrize('pause_shell_frames',[False,True])
-def test_default_workbench_calibration_collision_and_csv_in_browser(tmp_path,pause_shell_frames):
+def test_default_workbench_calibration_collision_and_csv_in_browser(tmp_path):
     playwright=pytest.importorskip('playwright.sync_api')
     with Application(configuration(tmp_path),ROOT/'examples') as app:
         with playwright.sync_playwright() as runtime:
@@ -130,9 +129,6 @@ def test_default_workbench_calibration_collision_and_csv_in_browser(tmp_path,pau
                 errors=[]
                 page.on('pageerror',lambda error:errors.append(str(error)))
                 page.on('console',lambda message:errors.append(message.text) if message.type=='error' else None)
-                # Keep the ordinary UI path and the no-frame observer regression.
-                if pause_shell_frames:
-                    page.add_init_script('if(window===window.parent)window.requestAnimationFrame=()=>0')
                 page.goto(app.kernel.root.get('transport.http').endpoint)
                 page.wait_for_function('window.__gatecarWorkbench?.ready===true',polling=100)
                 simulation=page.frame_locator('iframe[data-workbench-page="simulation"]')
@@ -158,6 +154,28 @@ def test_default_workbench_calibration_collision_and_csv_in_browser(tmp_path,pau
                 raise
             finally:
                 browser.close()
+
+
+def test_workbench_observes_real_steps_without_shell_animation_frames(tmp_path):
+    playwright=pytest.importorskip('playwright.sync_api')
+    with Application(configuration(tmp_path),ROOT/'examples') as app:
+        with playwright.sync_playwright() as runtime:
+            browser=runtime.chromium.launch(headless=True)
+            try:
+                page=browser.new_page()
+                # Exercise state delivery separately from continuous-run throughput.
+                page.add_init_script('if(window===window.parent)window.requestAnimationFrame=()=>0')
+                page.goto(app.kernel.root.get('transport.http').endpoint)
+                page.wait_for_function('window.__gatecarWorkbench?.ready===true',polling=100)
+                endpoint=app.kernel.root.get('application.workbench').endpoint
+                simulation=page.frame_locator('iframe[data-workbench-page="simulation"]')
+                for expected in [.02,.04]:
+                    status,state=request(endpoint,'/api/step',{'ticks':4})
+                    assert status==200,state
+                    assert state['state']['time_s']==expected
+                    page.wait_for_function('t=>window.__gatecarWorkbench?.state?.state?.time_s===t',arg=expected,polling=100)
+                    assert simulation.locator('#time').inner_text()==f'{expected:.2f} s'
+            finally:browser.close()
 
 
 @pytest.mark.parametrize('model',['differential','front_steer'])
