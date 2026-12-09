@@ -212,6 +212,7 @@ async function refresh() {
       if(running?.permission_warnings?.length)row.append(node('p',running.permission_warnings.join('；')));
       row.append(node('p',running?.requires?.engines?.length?'适用车型：'+running.requires.engines.join(' / '):'未限制车型'));
       if(running?.compatibility_errors?.length)row.append(node('p',running.compatibility_errors.join('；')));
+      if(running?.assembly_required)row.append(node('p','新增车型、场地、传感器或控制器服务需加入应用配置并重启；启用插件不会自动切换当前会话。'));
       row.append(node('p',running?.error|| (running?.enabled?'已启用':'已停用')));
       for(const scene of scenes.scenes.filter(scene=>scene.provider===id)){
         row.append(node('p','场地：'+scene.name+(scene.selected?' · 当前使用':'')+(scene.error?' · '+scene.error:'')));

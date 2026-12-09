@@ -33,6 +33,7 @@ def setup(ctx):
         'html': (ROOT/'shell.html').read_text(encoding='utf-8')
     })
     contributions = [
+        ('ui.page.workbench', 'workbench', 'page', '完整仿真工作台', -10),
         ('ui.panel.controls', 'controls', 'panel', '运行控制', 0),
         ('ui.panel.view3d', 'view', 'panel', '场地与车辆视图', 1),
         ('ui.panel.state', 'state', 'panel', '仿真状态', 2),
@@ -44,6 +45,6 @@ def setup(ctx):
     for service, name, kind, title, order in contributions:
         ctx.provide(service, {
             'schema': 'gatecar.ui.v1', 'kind': kind, 'title': title,
-            'slot': 'panels', 'order': order, 'entry': name+'.js',
+            'slot': 'workbench' if name == 'workbench' else 'panels', 'order': order, 'entry': name+'.js',
             'assets': panel_assets(name)
         })

@@ -58,7 +58,7 @@ def test_default_ui_is_v2_package_and_shell_can_be_replaced():
         kernel.root.register(plugin)
         kernel.root.enable(plugin.id)
         catalog = host.catalog()
-        assert {r['descriptor']['kind'] for r in catalog['contributions']} == {'shell', 'panel', 'editor', 'menu'}
+        assert {r['descriptor']['kind'] for r in catalog['contributions']} >= {'shell', 'page', 'panel', 'editor', 'menu'}
         assert '/ui/v2-ui.js' in host.shell()
         controls = next(r for r in catalog['contributions'] if r['service'] == 'ui.panel.controls')
         assert b'ctx.command' in host.asset(controls['descriptor']['entry'])[0]

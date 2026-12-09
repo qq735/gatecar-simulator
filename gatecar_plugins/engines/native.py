@@ -4,6 +4,7 @@ Legacy UI compatibility lives in legacy_app, not in the application facade.
 Each installed package binds one model; a consumer never dispatches on model IDs.
 """
 from copy import deepcopy
+import base64
 import math
 from pathlib import Path
 import sys
@@ -25,7 +26,9 @@ class NativeEngine:
     model = None
     capabilities = {}
 
-    def __init__(self):
+    def __init__(self, replay_store=None):
+        self.replay_store = replay_store
+        self.controller_diagnostics = ''
         self.sim = None
         self._pending = None
         self._runtime = None
@@ -65,28 +68,37 @@ class NativeEngine:
         from .legacy_app import UnifiedSimulator
         source = config.pop('python_source', None)
         workspace = config.pop('workspace_files', None)
-        if source is not None and workspace is not None:
-            raise ValueError('Select Python or workspace controller, not both')
+        imported = config.pop('controller_import', None)
+        if sum(value is not None for value in (source,workspace,imported)) > 1:
+            raise ValueError('Select one controller source')
         # A saved legacy UI config can contain the previous model ID. Provider
         # selection is authoritative; the compatibility field is not a second
         # engine selector inside the native implementation.
         config.pop('drive_model', None)
-        candidate = UnifiedSimulator(Track(root/'threewheel/data/course.json'))
+        candidate = UnifiedSimulator(Track(root/'threewheel/data/course.json'),self.replay_store)
+        diagnostics=''
         try:
             if scene:
                 candidate._selected_data = scene.get('data', scene)
-                candidate._selected_track = 'configured-scene'
+                candidate._selected_track = scene.get('id','configured-scene')
             requested_mode = config.get('mode', 'demo')
             candidate.reset({**config, 'drive_model': self.model,
-                             'mode': 'demo' if source is not None or workspace is not None else requested_mode})
+                             'mode': 'demo' if any(value is not None for value in (source,workspace,imported)) else requested_mode})
             if source is not None:
                 candidate.import_python('controller.py', source.encode('utf-8'))
             if workspace is not None:
-                candidate.run_workspace(workspace, {})
+                diagnostics=candidate.run_workspace(workspace, {}).get('diagnostics','')
+            if imported is not None:
+                if not isinstance(imported,dict) or set(imported)!={'filename','base64'}:
+                    raise ValueError('Invalid imported controller')
+                candidate.import_python(imported['filename'],base64.b64decode(imported['base64'],validate=True))
+            if 'mode' in config and requested_mode!='user_code' and any(value is not None for value in (source,workspace,imported)):
+                candidate.reset({'mode':requested_mode})
         except BaseException:
             candidate.close()
             raise
         old, self.sim = self.sim, candidate
+        self.controller_diagnostics=diagnostics
         old_runtime, self._runtime = self._runtime, None
         old_devices, self._devices = self._devices, None
         self._pending = None
@@ -99,6 +111,7 @@ class NativeEngine:
         if not math.isclose(now_s, self.sim.time, abs_tol=1e-10):
             raise ValueError('Sample time differs from native engine clock')
         if self._pending is None:
+            if self.sim.replay: self.sim.replay.start()
             self.sim._emit('before_step')
             acquired = self.sim.kernel.sample_cycle()
             self._pending = self.sample_inputs(acquired) if acquired is not None else None
@@ -198,6 +211,12 @@ class NativeEngine:
         sim._emit('after_step')
         if sim.kernel.tick % 10 == 0:
             sim.samples.append(sim.telemetry())
+        if sim.replay:
+            sim.replay.frame(sim._last_pixels if sim.workspace_vision else None)
+            sim.replay.sample(sim.time,sim.vl,sim.vr,math.degrees(sim.yawrate),
+                              final=sim._status() in {'completed','stopped','collision','timeout','off_track'})
+            if sim._status() in {'completed','stopped','collision','timeout','off_track'}:
+                sim.replay.close(sim._status())
         if sim._status() == 'completed':
             sim._emit('lap',1)
         sim._emit('tick',1)
@@ -325,9 +344,17 @@ class SteeringEngine(NativeEngine):
             self.sim._scene_collision(*checkpoint)
 
 
-def differential_definition():
-    return EngineDefinition(DifferentialEngine)
+def _definition(engine_type,replay_store):
+    if replay_store is None: return EngineDefinition(engine_type)
+    def create(): return engine_type(replay_store)
+    create.capabilities = engine_type.capabilities
+    create.__name__ = engine_type.__name__
+    return EngineDefinition(create)
 
 
-def steering_definition():
-    return EngineDefinition(SteeringEngine)
+def differential_definition(replay_store=None):
+    return _definition(DifferentialEngine,replay_store)
+
+
+def steering_definition(replay_store=None):
+    return _definition(SteeringEngine,replay_store)

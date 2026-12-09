@@ -19,7 +19,7 @@ def main():
     config = json.loads((ROOT/'examples/desktop.json').read_text(encoding='utf-8'))
     report = {'ok':False}
     with tempfile.TemporaryDirectory(prefix='gatecar-desktop-') as directory:
-        for name in ('storage.file','distribution.local','updates.github','legacy.host'):
+        for name in ('storage.file','storage.replays','distribution.local','updates.github','legacy.host'):
             config.setdefault('parameters',{}).setdefault(name,{})['root'] = str(Path(directory)/name)
         with Application(config,ROOT/'examples') as app:
             desktop = app.kernel.root.get('host.desktop')
@@ -27,11 +27,18 @@ def main():
                 try:
                     deadline = time.monotonic()+45
                     while time.monotonic()<deadline:
-                        ready = desktop.window.evaluate_js('Boolean(window.__gatecarV2 && window.__gatecarV2.diagnostics().mounts >= 7 && document.querySelectorAll("canvas").length >= 2)')
+                        ready = desktop.window.evaluate_js('Boolean(window.__gatecarWorkbench?.ready && window.__gatecarWorkbench.state?.drive_model === "differential" && document.querySelectorAll("[data-vehicle-options] button").length >= 2)')
                         if ready: break
                         time.sleep(.2)
                     if not ready: raise RuntimeError('Configured desktop UI did not become ready')
-                    report.update(ok=True,desktop_window=True,mounts=desktop.window.evaluate_js('window.__gatecarV2.diagnostics().mounts'))
+                    desktop.window.evaluate_js('window.__gatecarV2.emit("workbench.vehicle", {model:"front_steer"})')
+                    deadline = time.monotonic()+30
+                    while time.monotonic()<deadline:
+                        if desktop.window.evaluate_js('window.__gatecarWorkbench?.state?.drive_model === "front_steer"'): break
+                        time.sleep(.2)
+                    else: raise RuntimeError('Desktop four-wheel switch did not reach the active session')
+                    report.update(ok=True,desktop_window=True,mounts=desktop.window.evaluate_js('window.__gatecarV2.diagnostics().mounts'),
+                                  model=desktop.window.evaluate_js('window.__gatecarWorkbench.state.drive_model'))
                     if args.screenshot:
                         import ctypes
                         from ctypes import wintypes

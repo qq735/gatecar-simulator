@@ -7,6 +7,7 @@
   "requires": {"kernel": ">=2.0.0"},
   "provides": [
     {"name": "ui.shell", "version": "1.0.0"},
+    {"name": "ui.page.workbench", "version": "1.0.0"},
     {"name": "ui.panel.controls", "version": "1.0.0"},
     {"name": "ui.panel.state", "version": "1.0.0"},
     {"name": "ui.panel.view3d", "version": "1.0.0"},
@@ -15,5 +16,5 @@
     {"name": "ui.panel.modules", "version": "1.0.0"},
     {"name": "ui.menu.distribution", "version": "1.0.0"}
   ],
-  "inject": []
+  "inject": [{"name":"application.workbench","version":">=1.0.0","optional":true}]
 }

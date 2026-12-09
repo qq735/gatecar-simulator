@@ -23,6 +23,7 @@ def config(name, tmp_path):
     parameters.setdefault('distribution.local', {})['root'] = str(tmp_path/'installed')
     parameters.setdefault('legacy.host', {})['root'] = str(tmp_path/'installed')
     parameters.setdefault('updates.github', {})['root'] = str(tmp_path/'updates')
+    parameters.setdefault('storage.replays', {})['root'] = str(tmp_path/'replays')
     return value
 
 
@@ -147,11 +148,13 @@ def test_composed_browser_controls_and_plugin_unload(tmp_path):
                 page.on('requestfailed', lambda request: page_errors.append(request.url+': '+str(request.failure)))
                 page.on('console', lambda message: console_errors.append(message.text) if message.type == 'error' else None)
                 page.goto(host.endpoint)
-                page.wait_for_load_state('networkidle')
+                page.wait_for_function('window.__gatecarWorkbench?.ready===true')
+                page.get_by_role('button',name='设置',exact=True).click()
+                page.get_by_role('button',name='服务与执行链',exact=True).click()
                 page.get_by_role('button', name='运行', exact=True).wait_for()
                 page.wait_for_function("document.querySelector('[data-ui-service=\"ui.panel.view3d\"]')?.dataset.viewReady === 'true'")
                 page.wait_for_function("Number(document.querySelector('[data-ui-service=\"ui.panel.view3d\"]')?.dataset.renderFrames) > 0")
-                assert page.locator('[data-ui-service]').count() == 7
+                assert page.locator('[data-ui-service]').count() == 8
                 page.get_by_text('步数：0', exact=True).wait_for()
                 page.screenshot(path=str(screenshots/'composition-browser-initial.png'), full_page=True)
                 page.get_by_role('button', name='运行', exact=True).click()
@@ -226,10 +229,10 @@ def test_composed_browser_controls_and_plugin_unload(tmp_path):
                 app.kernel.root.register(Plugin('acceptance-ui', setup, provides=(Service('ui.panel.acceptance'),)))
                 app.kernel.root.enable('acceptance-ui')
                 page.get_by_text('Temporary acceptance panel', exact=True).wait_for()
-                assert page.locator('[data-ui-service]').count() == 8
+                assert page.locator('[data-ui-service]').count() == 9
                 app.kernel.root.disable('acceptance-ui')
                 page.wait_for_function('window.acceptancePanelReleased === true')
-                assert page.locator('[data-ui-service]').count() == 7
+                assert page.locator('[data-ui-service]').count() == 8
                 page.screenshot(path=str(screenshots/'composition-browser-unload.png'), full_page=True)
                 assert page_errors == []
                 assert console_errors == []

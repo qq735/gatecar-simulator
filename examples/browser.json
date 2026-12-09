@@ -36,7 +36,9 @@
     "updates.github",
     "scheduler.realtime",
     "legacy.host",
-    "host.browser"
+    "host.browser",
+    "storage.replays",
+    "application.workbench"
   ],
   "parameters": {
     "storage.file": {

@@ -69,8 +69,12 @@ class LegacyCatalog:
 
 
 class V2Host:
-    def __init__(self, kernel, directory, capabilities):
+    def __init__(self, kernel, directory, capabilities, *, legacy_catalog=None, reserved_ids=(), managed_dependency=None):
         self.kernel, self.dir = kernel, Path(directory)
+        self.legacy_catalog = legacy_catalog
+        self.reserved_ids = frozenset(reserved_ids)
+        self.managed_dependency = managed_dependency
+        self.owned_specs = {}
         self.capabilities = dict(capabilities)
         self.state_path = self.dir.parent/'plugins-v2-state.json'
         self.persistence_error = ''
@@ -108,8 +112,17 @@ class V2Host:
             if not callable(callback):
                 raise KernelError('V2 entry needs setup(ctx)')
             return callback(ctx)
-        return Plugin(raw['id'], setup, raw['version'], tuple(Service(**s) for s in raw['provides']),
-                      tuple(Dependency(**s) for s in raw['inject']))
+        dependencies = tuple(Dependency(**s) for s in raw['inject'])
+        if self.managed_dependency and not any(d.name == self.managed_dependency for d in dependencies):
+            dependencies += (Dependency(self.managed_dependency),)
+        return Plugin(raw['id'], setup, raw['version'], tuple(Service(**s) for s in raw['provides']), dependencies)
+
+    def guard_id(self, identifier):
+        if identifier in self.reserved_ids:
+            raise ValueError('Plugin belongs to application configuration; change configuration and restart: '+identifier)
+        existing = self.kernel.root.specs.get(identifier)
+        if self.managed_dependency and existing is not None and existing is not self.owned_specs.get(identifier):
+            raise ValueError('Plugin ID belongs to another application provider: '+identifier)
 
     def rescan(self):
         found, invalid = {}, {}
@@ -122,7 +135,9 @@ class V2Host:
                 raw = validate_manifest(data, path.parent)
                 if raw['id'] != path.parent.name:
                     raise ValueError('Installed V2 id must match directory name')
-                legacy_ids={row['id'] for row in self.kernel.root.get('legacy.catalog').snapshot()}
+                self.guard_id(raw['id'])
+                legacy_rows = self.legacy_catalog() if self.legacy_catalog is not None else self.kernel.root.get('legacy.catalog').snapshot()
+                legacy_ids={row['id'] for row in legacy_rows}
                 if raw['id'] in legacy_ids:
                     raise ValueError('V2 id conflicts with an existing V1 plugin')
                 found[raw['id']] = (raw, path.parent)
@@ -132,15 +147,18 @@ class V2Host:
                     invalid[path.parent.name] = str(error)
                     self.kernel.events.append(dict(action='manifest-error',plugin=path.parent.name,scope='app',message=str(error)[:2000]))
         for identifier in set(self.records)-set(found):
-            if identifier in self.kernel.root.specs:
+            if identifier in self.kernel.root.specs and (not self.managed_dependency or self.kernel.root.specs[identifier] is self.owned_specs.get(identifier)):
                 self.kernel.root.remove(identifier)
+                self.owned_specs.pop(identifier,None)
         for identifier in set(found)&set(self.records)&set(self.kernel.root.active):
             # A rescan does not hot-replace an active declaration. Reload does.
             found[identifier]=self.records[identifier]
         self.records, self.invalid = found, invalid
         for identifier,(raw,directory) in found.items():
             if identifier not in self.kernel.root.active:
-                self.kernel.root.register(self._spec(raw,directory))
+                declaration = self._spec(raw,directory)
+                self.kernel.root.register(declaration)
+                self.owned_specs[identifier] = declaration
         return self.list()
 
     def _save(self):
@@ -159,6 +177,29 @@ class V2Host:
 
     def _enable(self, identifiers, *, restoring=False):
         try:
+            if self.managed_dependency:
+                # Installed packages share the application scope. Refuse an
+                # ambiguous batch before executing any entry or changing a
+                # healthy active instance. Provider choices remain config-only.
+                providers = {}
+                for instance in self.kernel.root.active.values():
+                    for service in instance.spec.provides:
+                        providers.setdefault(service.name,set()).add(instance.spec.id)
+                touched = set()
+                for identifier in identifiers:
+                    for service in self.records[identifier][0]['provides']:
+                        touched.add(service['name'])
+                        providers.setdefault(service['name'],set()).add(identifier)
+                conflicts = {name:providers[name] for name in touched
+                             if len(providers[name]) > 1 and self.kernel.root.providers.get(name) not in providers[name]}
+                if conflicts:
+                    detail = '; '.join(name+' ('+', '.join(sorted(owners))+')' for name,owners in sorted(conflicts.items()))
+                    message = 'Installed service provider conflict: '+detail+'. Select providers in application configuration and rebuild.'
+                    for identifier in identifiers:
+                        if identifier not in self.kernel.root.active:
+                            self.kernel.root.states[identifier] = ('blocked',message)
+                    self.kernel.events.append(dict(action='managed-conflict',plugin='gatecar.v2',scope=self.kernel.root.path,message=message[:2000]))
+                    return False
             errors={identifier:self._allowed(self.records[identifier][0]) for identifier in identifiers}
             if any(errors.values()):
                 for identifier,reasons in errors.items():
@@ -174,6 +215,7 @@ class V2Host:
         return True
 
     def enable(self, identifier):
+        self.guard_id(identifier)
         return identifier in self.records and self._enable([identifier])
 
     def enable_all(self):
@@ -181,6 +223,7 @@ class V2Host:
         return {row['id']:row['enabled'] for row in self.list()}
 
     def disable(self, identifier):
+        self.guard_id(identifier)
         if identifier not in self.records:
             return False
         self.kernel.root.disable(identifier)
@@ -188,6 +231,7 @@ class V2Host:
         return True
 
     def reload(self, identifier):
+        self.guard_id(identifier)
         self.disable(identifier)
         self.rescan()
         return self.enable(identifier)
@@ -212,6 +256,9 @@ class V2Host:
                 row['error'] = error
             if self.persistence_error:
                 row['persistence_warning'] = self.persistence_error
+            if self.managed_dependency and any(item['name'].startswith(('engine.','scene.','sensor.','controller.')) for item in raw['provides']):
+                row['assembly_required'] = True
+                row['assembly_notice'] = 'Installed business services must be added to application configuration and the session rebuilt before selection.'
             rows.append(row)
         rows += [dict(id=key,name=key,version='0.0.0',schema=SCHEMA,enabled=False,status='failed',error=value,
                       requires={},permissions=None,compatibility_errors=['Invalid manifest']) for key,value in self.invalid.items()]

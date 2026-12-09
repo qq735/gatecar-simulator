@@ -129,7 +129,10 @@ class Session:
                 if invalidate: invalidate()
                 if clock: self.tick = clock()
                 if self.tick < previous_tick: self.frames.clear()
-                try: self._last_snapshot = snapshot(synchronous(self._engine.snapshot()))
+                try:
+                    self._last_snapshot = snapshot(synchronous(self._engine.snapshot()))
+                    normalized=self._last_snapshot.get('config')
+                    if isinstance(normalized,dict):self._config={**self._config,**deepcopy(normalized)}
                 except Exception as error:
                     if self.state != 'error': raise
                     self.cleanup_errors.append(str(error))
@@ -362,6 +365,11 @@ class BatchScheduler:
             return result
         finally:
             self._lock.release()
+
+    def wait_idle(self, timeout=5):
+        if not self._lock.acquire(timeout=timeout):
+            raise RuntimeError('Scheduler has not finished pausing')
+        self._lock.release()
 
     def close(self):
         self._closing.set()

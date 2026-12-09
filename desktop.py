@@ -36,7 +36,7 @@ def main():
                 try:
                     deadline=time.monotonic()+45
                     while time.monotonic()<deadline:
-                        if desktop.window.evaluate_js('Boolean(window.__gatecarV2 && window.__gatecarV2.diagnostics().mounts > 0)'):
+                        if desktop.window.evaluate_js('Boolean(window.__gatecarV2 && window.__gatecarV2.diagnostics().mounts > 0 && (!document.querySelector("[data-ui-service=\\"ui.page.workbench\\"]") || window.__gatecarWorkbench?.ready === true))'):
                             report.update(ok=True,desktop_window=True)
                             if args.update_health:
                                 from gatecar_version import VERSION

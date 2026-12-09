@@ -14,7 +14,7 @@ python start.py --config examples/browser.json --serve
 python desktop.py
 ```
 
-浏览器组合打印实际本机地址；桌面组合需安装 requirements-desktop.txt。`python start.py --legacy` 和 `python desktop.py --legacy` 保留原完整应用入口，用于旧自动化与兼容排查。
+浏览器组合打印实际本机地址；桌面组合需安装 requirements-desktop.txt。默认组合提供双车型、完整代码工作区、实车调试、发车回放和插件市场。`python start.py --legacy` 和 `python desktop.py --legacy` 保留旧启动方式，用于旧自动化与兼容排查。
 
 最小组合 `python -S -m gatecar_plugins.assembly examples/headless-minimal.json` 只需标准库，不启动网络、窗口或原生车型。最小引擎仅用于验证装配，不代表车辆物理模型。
 
@@ -54,6 +54,8 @@ python desktop.py
 | gatecar.session | simulation.session@1.0.0 |
 | gatecar.batch / scheduler.realtime | simulation.scheduler@1.0.0 |
 | storage.file / storage.memory | storage.documents@1.0.0 |
+| storage.replays | storage.replays@1.0.0，原格式轨迹和相机帧存储 |
+| application.workbench | application.workbench@1.0.0，完整原生工作台适配宿主 |
 | application.commands | application.commands@1.0.0 |
 | application.telemetry | application.telemetry@1.0.0 |
 | transport.http | transport.http@1.0.0 |
@@ -83,11 +85,13 @@ python desktop.py
 
 ## UI、项目与回放
 
-默认 UI 本身是 `ui-default` 包，分别贡献壳层、运行控制、3D/轨迹、状态/相机、回放、代码编辑、模块选择、分发/更新界面。替换 ui.shell 可换整页；V1 面板通过隔离 iframe 桥接。贡献带代际号，旧请求返回 UI_STALE_REGISTRATION；挂载器拥有并释放 DOM、监听器、订阅、计时器及图形资源。详见 [UI V2](UI_V2.md)。
+默认 UI 本身是 `ui-default` 包，贡献壳层、完整工作台页面及高级服务面板。一级菜单提供仿真、代码工作区、实车调试、发车回放、插件市场、插件管理和设置，二级菜单细分运行、车型、标定、碰撞、市场来源等操作。工作台由可选 `application.workbench` 服务提供，在独立本机监听中承载原生页面，所有仿真操作仍使用同一会话与调度器，不创建第二个内核或仿真器；它要求会话和车型支持原生兼容能力，其他实现可提供自己的 UI。替换 ui.shell 可换整页；V1 面板通过隔离 iframe 桥接。贡献带代际号，旧请求返回 UI_STALE_REGISTRATION；挂载器拥有并释放 DOM、监听器、订阅、计时器及图形资源。详见 [UI V2](UI_V2.md) 和 [功能保留验收](FEATURE_PARITY.md)。
 
-项目、回放、市场源通过 storage.documents 读写。回放包含初始帧、每 10 tick 的状态/相机及终态，最多保留最近 2048 帧；这是有界的诊断记录，不是无损无限录制或跨版本状态恢复。旧完整回放格式仍可通过兼容入口使用。
+项目及诊断回放通过 storage.documents 读写。诊断回放包含初始帧、每 10 tick 的状态/相机及终态，最多保留最近 2048 帧。完整发车回放由 storage.replays 保留原格式、原目录的相机和轨迹记录，在默认“发车回放”直接读取；默认仍按原有磁盘配额保留记录。两者都不提供跨车型无损状态恢复。
 
-默认分发插件提供本机包安装，默认更新插件沿用现有 GitHub Release 校验与安装策略；其他源和策略通过替换服务实现。安装与执行分开，不自动执行回放、项目或刚安装的代码。
+完整原生工作台要求所选会话和引擎提供原生兼容能力，不满足时在装配期明确拒绝；替换为其他引擎或会话时可选择相应 UI 并移除该可选宿主。完整市场的 legacy.host.root 与 distribution.local.root 必须一致。交互工作台的连续运行在页面卸载时请求暂停，超过 5 秒没有工作台状态读取也会暂停；无界面调度和命令服务不依赖页面心跳。卸载工作台会结束当前原生录像，释放监听及遥测；安装未启用的插件不会无故复位会话，碰撞验证和同车型换场地保留导入源码。
+
+默认分发插件提供完整市场及本机包安装，共享同一安装索引、来源设置和互斥锁。完整市场适配使用分发服务可选的 workbench_resources() 协议（library、settings、lock、installed_state）；替换提供者未实现该协议时，工作台明确拒绝完整市场接口，不绕过所选分发服务。市场安装的 V2 包由现有应用内核管理，独立命名 UI/普通服务可启停；管理包依赖工作台，关停时由内核先清理消费者。配置声明的插件 ID 不能经市场覆盖、卸载或替换。新增业务服务仍须加入配置并重建会话；同名提供者通过 providers 选择。默认更新插件沿用现有 GitHub Release 校验与安装策略；其他源和策略通过替换服务实现。安装与执行分开，不自动执行回放、项目或刚安装的代码。
 
 ## 验证
 

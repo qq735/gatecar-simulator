@@ -89,7 +89,7 @@ def test_composed_layout_and_canvas_labels(name, width, height, tmp_path):
     playwright = pytest.importorskip('playwright.sync_api')
     config = json.loads((ROOT/'examples/browser.json').read_text(encoding='utf-8'))
     parameters=config.setdefault('parameters',{})
-    for service, folder in [('storage.file','documents'),('legacy.host','installed'),('distribution.local','installed'),('updates.github','updates')]:
+    for service, folder in [('storage.file','documents'),('legacy.host','installed'),('distribution.local','installed'),('updates.github','updates'),('storage.replays','replays')]:
         parameters.setdefault(service,{})['root']=str(tmp_path/folder)
     output=ROOT/'build/verification'
     output.mkdir(parents=True,exist_ok=True)
@@ -106,7 +106,9 @@ def test_composed_layout_and_canvas_labels(name, width, height, tmp_path):
                 page.on('console',lambda message:errors.append(message.text) if message.type=='error' else None)
                 page.add_init_script(CANVAS_PROBE)
                 page.goto(host.endpoint)
-                page.wait_for_load_state('networkidle')
+                page.wait_for_function('window.__gatecarWorkbench?.ready===true')
+                page.get_by_role('button',name='设置',exact=True).click()
+                page.get_by_role('button',name='服务与执行链',exact=True).click()
                 page.wait_for_function("document.querySelector('[data-ui-service=\"ui.panel.view3d\"]')?.dataset.viewReady==='true'")
                 page.wait_for_function('window.__canvasTexts.length>0')
                 page.evaluate('document.fonts.ready')

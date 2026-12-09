@@ -57,13 +57,22 @@ def plugins(names, parameters, base_dir, scope):
         from .ui import UIHost
         return UIHost(scope,legacy=ctx.require('legacy.host'))
     def market(ctx, p):
-        return Distribution(ctx.require('storage.documents'),data_path(p.get('root','$DATA/plugin-profile')))
+        return Distribution(ctx.require('storage.documents'),data_path(p.get('root','$DATA/plugin-profile')),reserved_ids=scope.kernel.root.specs)
     def updates(ctx, p):
         from gatecar_updates import Updater
         return Updater(data_path(p.get('root','$DATA/updates')))
     def realtime(ctx,p):
         from .session import BatchScheduler
         return BatchScheduler(ctx.require('simulation.session'),realtime=True)
+    def recordings(ctx,p):
+        from threewheel.replay_store import ReplayStore
+        return ReplayStore(data_path(p.get('root','$DATA/replays')))
+    def workbench(ctx,p):
+        from .workbench import Workbench
+        return Workbench(ctx.require('application.commands'),ctx.require('legacy.host'),
+            ctx.require('storage.replays'),ctx.require('transport.http'),scope,
+            ctx.require('simulation.session'),ctx.require('simulation.scheduler'),
+            ctx.require('application.updates'),ctx.require('distribution.market'),port=p.get('port',0))
     def legacy(ctx,p):
         from .legacy_service import LegacyService
         return LegacyService(data_path(p.get('root','$DATA/plugin-profile'))/'plugins')
@@ -74,12 +83,17 @@ def plugins(names, parameters, base_dir, scope):
         ('simulation.session','simulation.scheduler','application.telemetry','storage.documents',
          ('distribution.market','>=1.0.0',True),('application.updates','>=1.0.0',True)))
     add('scheduler.realtime','simulation.scheduler',realtime,('simulation.session',))
+    add('storage.replays','storage.replays',recordings)
     add('legacy.host','legacy.host',legacy)
     add('ui.host','ui.host',ui,(('legacy.host','>=1.0.0',True),))
     add('transport.http','transport.http',http,
         ('application.commands','application.telemetry','simulation.session',('ui.host','>=1.0.0',True)))
     add('distribution.local','distribution.market',market,('storage.documents',))
     add('updates.github','application.updates',updates)
+    add('application.workbench','application.workbench',workbench,
+        ('application.commands','legacy.host','storage.replays','transport.http',
+         'simulation.session','simulation.scheduler',('application.updates','>=1.0.0',True),
+         ('distribution.market','>=1.0.0',True)))
     add('host.browser',('host.browser','application.host'),lambda ctx,p: Browser(ctx.require('transport.http'),p),('transport.http',))
     add('host.desktop',('host.desktop','application.host'),lambda ctx,p: Desktop(ctx.require('transport.http'),p,ctx.require('application.updates')),
         ('transport.http',('application.updates','>=1.0.0',True)))
@@ -90,20 +104,42 @@ def plugins(names, parameters, base_dir, scope):
 
 class Distribution:
     """Local installer policy; alternate sources/policies publish this service."""
-    def __init__(self, storage, root):
+    def __init__(self, storage, root, *, reserved_ids=()):
+        import threading
+        from .scenario_plugins import PluginLibrary
+        from .plugin_market import MarketSettings
         self.storage, self.root = storage, root
-    def sources(self): return self.storage.get('market-sources', [])
+        self._lock=threading.RLock()
+        self._reserved_ids=frozenset(reserved_ids)
+        self._workbench_state={}
+        self._library=PluginLibrary(self.root/'plugins-v1.json',self.root/'plugins')
+        self._settings=MarketSettings(self.root/'market-v1.json')
+        if not self._settings.path.exists():
+            previous=self.storage.get('market-sources',None)
+            if previous is not None:
+                settings=self._settings.load();settings['sources']=previous;self._settings.save(settings)
+    def workbench_resources(self):
+        """Optional full-market protocol, sharing one package index and lock."""
+        return dict(library=self._library,settings=self._settings,lock=self._lock,installed_state=self._workbench_state)
+    def sources(self):
+        with self._lock:
+            return self._settings.load()['sources']
     def set_sources(self, sources):
         if not isinstance(sources,list): raise ValueError('sources must be an array')
-        self.storage.put('market-sources',sources)
+        with self._lock:
+            settings=self._settings.load();settings['sources']=sources;self._settings.save(settings)
     def install(self, path):
-        from .scenario_plugins import PluginLibrary, normalize_import
-        library = PluginLibrary(self.root/'plugins-v1.json',self.root/'plugins')
-        return library.install(normalize_import(Path(path)))
+        from .scenario_plugins import normalize_import
+        item=normalize_import(Path(path))
+        try:
+            if item['id'] in self._reserved_ids:
+                raise ValueError('Plugin belongs to application configuration; change configuration and restart: '+item['id'])
+            with self._lock:return self._library.install(item)
+        finally:
+            close=getattr(item,'close',None)
+            if callable(close):close()
     def installed(self):
-        from .scenario_plugins import PluginLibrary
-        library = PluginLibrary(self.root/'plugins-v1.json',self.root/'plugins')
-        return library.list()
+        with self._lock:return self._library.list()
     def close(self): pass
 
 

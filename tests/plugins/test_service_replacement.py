@@ -69,6 +69,14 @@ def request(endpoint, path, body=None):
         connection.close()
 
 
+def test_native_workbench_rejects_session_without_compatibility_capability(tmp_path):
+    config=replacement_config(tmp_path)
+    config['builtins'] += ['legacy.host','storage.replays','application.workbench']
+    config['parameters']={'legacy.host':{'root':str(tmp_path/'installed')},'storage.replays':{'root':str(tmp_path/'replays')}}
+    with pytest.raises(Exception,match='native compatibility capabilities'):
+        Application(config,tmp_path)
+
+
 @pytest.mark.parametrize('provider,label',[('public-session-a','a'),('public-session-b','b')])
 def test_replacement_session_with_public_contract_runs_official_commands_and_http(tmp_path,provider,label):
     with Application(replacement_config(tmp_path,provider),tmp_path) as app:

@@ -4,9 +4,9 @@
 
 当前采用配置装配的微内核与 V2 服务插件架构：车型引擎、会话与调度、存储、通信、UI、分发和更新均通过服务契约组合，已有 V1 命令、面板、主题和车模插件继续兼容。应用内可检查正式版本并下载更新；Windows EXE 支持退出安装、健康检查与失败回滚。
 
-**v1.4.0 配置装配入口**：车型引擎、运行会话、调度、存储、HTTP、桌面、分发、更新及 V2 界面贡献均可选择提供者。`python start.py` 启动新浏览器组合，`python desktop.py` 启动桌面组合；无界面运行用 `python start.py --config examples/headless-differential.json`。原完整界面可加 `--legacy`。配置、替换边界和验收见 [应用装配](docs/APP_ASSEMBLY.md)。原版接口参考见下方。
+**配置装配入口**：车型引擎、运行会话、调度、存储、HTTP、桌面、分发、更新及 V2 界面贡献均可选择提供者。`python start.py` 启动浏览器组合，`python desktop.py` 启动桌面组合；默认界面提供两种车型、完整代码工作区、实车调试、发车回放和独立插件市场。无界面运行用 `python start.py --config examples/headless-differential.json`。配置、替换边界和验收见 [应用装配](docs/APP_ASSEMBLY.md)，旧版功能保留清单见 [功能验收](docs/FEATURE_PARITY.md)。
 
-**当前版本：[v1.4.0](https://github.com/qq735/gatecar-simulator/releases/tag/v1.4.0)** · [下载 Windows EXE](https://github.com/qq735/gatecar-simulator/releases/latest/download/GateCar.exe) · [下载跨平台源码包](https://github.com/qq735/gatecar-simulator/releases/latest/download/gatecar-simulator.zip) · [版本说明](docs/RELEASE_NOTES.md)
+**当前版本：[v1.4.1](https://github.com/qq735/gatecar-simulator/releases/tag/v1.4.1)** · [下载 Windows EXE](https://github.com/qq735/gatecar-simulator/releases/latest/download/GateCar.exe) · [下载跨平台源码包](https://github.com/qq735/gatecar-simulator/releases/latest/download/gatecar-simulator.zip) · [版本说明](docs/RELEASE_NOTES.md)
 
 ![三轮车仿真与发车回放：3D 房间赛道、相机画面和行驶轨迹](docs/threewheel-preview.png)
 
@@ -16,7 +16,7 @@
 
 1. 下载 [GateCar.exe](https://github.com/qq735/gatecar-simulator/releases/latest/download/GateCar.exe)，保存到可写目录后双击运行，无需另装 Python。
 2. 桌面窗口需要 **Microsoft Edge WebView2 Runtime**；若提示缺少该组件，请先安装后再启动。
-3. 在左侧“运行方式 → 车辆模型”中切换“三轮版 · 差速驱动”或“原版 · 舵机转向 / 电磁门”。
+3. 在顶栏直接切换“三轮差速”或“四轮舵机 / 电磁门”。一级菜单提供仿真、代码工作区、实车调试、发车回放、插件市场、插件管理和设置；下方二级菜单选择具体操作。
 
 本版已移除 `Start.cmd` 和 `Start-threewheel.cmd`，Windows 桌面入口为 `GateCar.exe`。
 

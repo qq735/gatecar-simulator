@@ -310,6 +310,8 @@ class PluginRequest:
                 if self.path==API_PREFIX+'/remove':
                     identifier = data.get('id') if isinstance(data,dict) else None
                     if not isinstance(identifier,str) or not identifier:raise ValueError('未安装该插件')
+                    guard=getattr(self.server.plugin_host,'guard_id',None)
+                    if callable(guard):guard(identifier)
                     try:record=self.server.plugins.remove(identifier)
                     except ValueError:
                         directory=self.server.plugins.plugin_root/identifier
@@ -348,6 +350,8 @@ class PluginRequest:
                     if self.server.closed:raise RuntimeError('插件运行时已关闭')
                     if self.server.closed:raise RuntimeError('插件运行时已关闭，安装已取消')
                     identifier = package['id']
+                    guard=getattr(self.server.plugin_host,'guard_id',None)
+                    if callable(guard):guard(identifier)
                     previous = self.server.plugins.installed.get(identifier)
                     enabled = any(row['id']==identifier and row['enabled'] for row in self.server.plugin_host.list())
                     settings = self.server.market.load()
@@ -393,7 +397,6 @@ class PluginRequest:
 
     def confirmation(self, result, plugin, receipt=None):
         with self.server.lock:
-            if self.server.closed:raise RuntimeError('插件运行时已关闭')
             if self.server.closed:
                 self.server.release_review((0,plugin,None))
                 raise RuntimeError('插件运行时已关闭，检查已取消')

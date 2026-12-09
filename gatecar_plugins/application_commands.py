@@ -43,6 +43,9 @@ class Commands:
                                       provider=offer['provider'], version=offer['version']))
         groups.update(selected=deepcopy(self.session.selection), config=deepcopy(getattr(self.session,'config',{})))
         groups['engine'] = self._engine_service()
+        workbench=self._offers().get('application.workbench',{}).get('value')
+        if workbench is not None:
+            groups['workbench']=dict(endpoint=workbench.endpoint,features=workbench.features)
         return groups
 
     def _engine_service(self):
@@ -169,12 +172,12 @@ class Commands:
                 source = args.get('source')
                 if not isinstance(source, str) or len(source.encode('utf-8')) > 500000:
                     raise ValueError('Python source must be a string of at most 500 KB')
-                config = dict(python_source=source,workspace_files=None,mode='user_code')
+                config = dict(python_source=source,workspace_files=None,controller_import=None,mode='user_code')
             elif language == 'workspace':
                 files = args.get('files')
                 if not isinstance(files, list):
                     raise ValueError('Workspace files must be an array')
-                config = dict(workspace_files=files,python_source=None,mode='user_code')
+                config = dict(workspace_files=files,python_source=None,controller_import=None,mode='user_code')
             else:
                 raise ValueError('Controller language must be python or workspace')
             result = self.session.reconfigure(config=config,clear_controller=True)

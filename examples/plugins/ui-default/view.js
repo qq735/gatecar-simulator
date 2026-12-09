@@ -1,5 +1,3 @@
-import {ThreeView} from './view3d.js';
-
 export async function mount(ctx) {
   const title = document.createElement('h2'); title.textContent = '场地与车辆视图';
   const status = document.createElement('p'); status.setAttribute('aria-live', 'polite');
@@ -17,7 +15,7 @@ export async function mount(ctx) {
     if(last)render2D(last);
   };
   const render2D = native => {
-    if (!native?.state) return;
+    if (!native?.state || !ctx.element.checkVisibility()) return;
     const drawing = canvas.getContext('2d'); const state = native.state;
     drawing.clearRect(0, 0, canvas.width, canvas.height);
     const pad = 22, scale = Math.min((canvas.width-2*pad)/(bounds[2]-bounds[0]), (canvas.height-2*pad)/(bounds[3]-bounds[1]));
@@ -50,27 +48,39 @@ export async function mount(ctx) {
     const button = document.createElement('button'); button.type='button'; button.textContent=text;
     ctx.listen(button,'click',action); navigation.append(button); return button;
   };
-  button('三维视图', () => {view3d.hidden=false; canvas.hidden=true; renderer?.resize();});
-  button('轨迹视图', () => {view3d.hidden=true; canvas.hidden=false;});
+  button('三维视图', () => {view3d.hidden=false; canvas.hidden=true;updateVisibility();renderer?.resize();});
+  button('轨迹视图', () => {view3d.hidden=true; canvas.hidden=false;updateVisibility();if(last)render2D(last);});
   button('自由视角', () => renderer?.setCameraMode('orbit'));
   button('跟随车辆', () => renderer?.setCameraMode('follow'));
   button('返回实时', () => {replay=false;ctx.emit('playback.stop',{});if(lastLive)ctx.emit('state',lastLive);});
   ctx.element.append(title,navigation,status,view3d,canvas);
   canvas.hidden=true;
-  try {
-    setScene(await ctx.get('/api/track'));
-    renderer = new ThreeView(view3d);
-    ctx.cleanup(() => renderer.dispose());
-    renderer.setTrack(scene);
-    ctx.element.dataset.viewReady='true';
-    ctx.interval(() => {if(renderer) ctx.element.dataset.renderFrames=String(renderer.diagnostics().renderFrameCount);},200);
-  } catch (error) {
-    if (error.name==='AbortError') return;
-    status.textContent='三维视图不可用，使用轨迹视图：'+error.message;
-    view3d.hidden=true; canvas.hidden=false;
+  let initializing=false;
+  function disposeRenderer(){if(renderer){renderer.dispose();renderer=null;}ctx.element.dataset.viewReady='false';}
+  async function updateVisibility(){
+    if(ctx.signal.aborted)return;
+    if(!ctx.element.checkVisibility()||view3d.hidden){disposeRenderer();return;}
+    if(renderer||initializing)return;
+    initializing=true;
+    try{
+      // The normal workbench already owns a 3D viewport. Advanced service
+      // panels must not load a second renderer while their slot is hidden.
+      const {ThreeView}=await import('./view3d.js');
+      setScene(await ctx.get('/api/track'));
+      if(ctx.signal.aborted||!ctx.element.checkVisibility()||view3d.hidden)return;
+      renderer=new ThreeView(view3d);renderer.setTrack(scene);ctx.element.dataset.viewReady='true';
+      if(last)renderer.setSnapshot(last);
+    }catch(error){
+      if(error.name==='AbortError')return;
+      disposeRenderer();status.textContent='三维视图不可用，使用轨迹视图：'+error.message;view3d.hidden=true;canvas.hidden=false;if(last)render2D(last);
+    }finally{initializing=false;}
   }
+  ctx.cleanup(disposeRenderer);
+  ctx.interval(()=>{updateVisibility();if(renderer)ctx.element.dataset.renderFrames=String(renderer.diagnostics().renderFrameCount);},200);
+  ctx.subscribe('workbench.visibility',()=>updateVisibility());
   ctx.subscribe('state', value => {lastLive=value;if(!replay) display(value);});
   ctx.subscribe('scene.changed', setScene);
   ctx.subscribe('time.scrub', packet => {if(packet?.frame){replay=true;display(packet.frame);}});
   display(await ctx.get('/api/state'));
+  updateVisibility();
 }
