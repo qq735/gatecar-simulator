@@ -17,6 +17,7 @@
       if(action==='navigate')void window.__gatecarHosted.navigate(message.page,message.section);
       else if(action==='vehicle')void window.__gatecarHosted.vehicle(message.model);
       else if(action==='pause')void window.__gatecarHosted.pause();
+      else if(action==='scene')void window.__gatecarHosted.scene();
       return;
     }
     if(message.action==='navigate'&&message.page==='market'){

@@ -111,6 +111,9 @@ export async function mount(ctx) {
   if(vehicles)ctx.listen(vehicles,'click',event=>{const button=event.target.closest('button[data-model]');if(button)chooseVehicle(button.dataset.model);});
   ctx.subscribe('workbench.navigate',value=>navigate(value?.route||'simulation',value?.section));
   ctx.subscribe('workbench.vehicle',value=>{if(value?.model)chooseVehicle(value.model);});
+  ctx.subscribe('scene.changed',()=>{
+    if(endpoint&&!closed)send(getFrame(FRAME_PAGES.simulation),{action:'scene'});
+  });
   ctx.listen(window,'hashchange',()=>{const [route,section]=location.hash.slice(1).split('/');navigate(route,section,{remember:false});});
   ctx.listen(window,'message',event=>{
     if(closed||event.origin!==origin)return;

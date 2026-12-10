@@ -234,10 +234,14 @@ def test_composed_browser_controls_and_plugin_unload(tmp_path):
                 app.kernel.root.register(Plugin('acceptance-ui', setup, provides=(Service('ui.panel.acceptance'),)))
                 app.kernel.root.enable('acceptance-ui')
                 page.get_by_text('Temporary acceptance panel', exact=True).wait_for()
+                # Registration refresh may rebuild the advanced viewport. Let
+                # its real CAD request finish before revoking it again.
+                page.wait_for_function("document.querySelector('[data-ui-service=\"ui.panel.view3d\"]')?.dataset.modelLoaded === 'true'")
                 assert page.locator('[data-ui-service]').count() == 9
                 app.kernel.root.disable('acceptance-ui')
                 page.wait_for_function('window.acceptancePanelReleased === true')
                 assert page.locator('[data-ui-service]').count() == 8
+                page.wait_for_function("document.querySelector('[data-ui-service=\"ui.panel.view3d\"]')?.dataset.modelLoaded === 'true'")
                 page.screenshot(path=str(screenshots/'composition-browser-unload.png'), full_page=True)
                 assert page_errors == []
                 assert console_errors == []

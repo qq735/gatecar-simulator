@@ -150,6 +150,7 @@ async function reset(){
  try{
   const settings=configuration();
   await exclusive(async()=>{
+   $('recordingStatus').textContent=snapshot?.user_controller?'正在重新载入控制器并复位，可能需要数秒…':'正在复位…';
    snapshot=await api('/api/reset',settings);
    update();
    await refreshTrack();
@@ -259,6 +260,11 @@ if(pluginHostOrigin){
    if(!['differential','front_steer'].includes(model)){error('此车型请通过服务面板选择引擎插件');return;}
    $('driveModel').value=model;$('mode').value='demo';
    await reset();
+  },
+  async scene(){
+   await bootReady;
+   try{await exclusive(async()=>{snapshot=await api('/api/state');await refreshTrack();update();draw();});}
+   catch(e){error(e.message);}
   },
   async pause(){await bootReady;await hostedRun(false);}
  };
