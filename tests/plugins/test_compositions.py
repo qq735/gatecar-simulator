@@ -149,6 +149,8 @@ def test_composed_browser_controls_and_plugin_unload(tmp_path):
                 page.on('console', lambda message: console_errors.append(message.text) if message.type == 'error' else None)
                 page.goto(host.endpoint)
                 page.wait_for_function('window.__gatecarWorkbench?.ready===true')
+                native=page.locator('iframe[data-workbench-page="simulation"]').element_handle().content_frame()
+                native.wait_for_function('()=>window.__threewheelTest?.get3d()?.modelLoaded')
                 page.get_by_role('button',name='设置',exact=True).click()
                 page.get_by_role('button', name='检查更新', exact=True).wait_for()
                 assert page.get_by_label('应用更新状态', exact=True).is_visible()
@@ -156,6 +158,7 @@ def test_composed_browser_controls_and_plugin_unload(tmp_path):
                 page.get_by_role('button', name='运行', exact=True).wait_for()
                 page.wait_for_function("document.querySelector('[data-ui-service=\"ui.panel.view3d\"]')?.dataset.viewReady === 'true'")
                 page.wait_for_function("Number(document.querySelector('[data-ui-service=\"ui.panel.view3d\"]')?.dataset.renderFrames) > 0")
+                page.wait_for_function("document.querySelector('[data-ui-service=\"ui.panel.view3d\"]')?.dataset.modelLoaded === 'true'")
                 assert page.locator('[data-ui-service]').count() == 8
                 page.get_by_text('步数：0', exact=True).wait_for()
                 page.screenshot(path=str(screenshots/'composition-browser-initial.png'), full_page=True)

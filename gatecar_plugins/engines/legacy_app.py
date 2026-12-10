@@ -20,7 +20,7 @@ ALIASES={'motor_max_speed':'max_wheel_speed_m_s','wheelbase':'wheelbase_m',
 
 class UnifiedAdapter:
     name='unified'
-    capabilities={'engines':['differential','front_steer'],'active_engine':'differential','track':True,'scene_map':True,
+    capabilities={'engines':['differential','front_steer'],'active_engine':'differential','track':True,'scene_map':True,'open_field':True,
                   'map':True,'course':True,'route':True,
                   'camera_sizes':[[80,60],[188,120]],'persistent_replay':True,
                   'magnetic':False}
@@ -34,7 +34,7 @@ class UnifiedAdapter:
     def restore(self,sim):return sim.clear_plugin()
     def prepare_scene(self,data):
         from integrations.plugin_courses import prepare_scene
-        supported={'gate','brick','obstacle','gap','break','interruption','zebra'}
+        supported={'gate','brick','obstacle','gap','break','interruption','zebra','grid','bump'}
         if not isinstance(data,dict) or any(not isinstance(f,dict) or f.get('kind') not in supported for f in data.get('features',[])):
             raise ValueError('V2 场地包含不支持的场景元素')
         return prepare_scene(data,gate_posts=True)
@@ -108,6 +108,7 @@ class UnifiedSimulator:
         self._vision=None;self._frame_id=0;self._last_pixels=None;self._frame_new=False
         self._plugin_events=[];self._selected_track=None;self._selected_data=None
         self.samples=[]
+        self.gate_task=None
         self.replay=None
         if replay_store is not None:
             from sim_replay import SimulationReplay
@@ -327,7 +328,7 @@ class UnifiedSimulator:
             from collision import CollisionWorld
             track=self._filtered_track(self._selected_data or self.original_track.data) if custom else self.original_track
             self.differential.track=track
-            self.differential.world=CollisionWorld(track.room,track.features)
+            self.differential.world=CollisionWorld(track.room,track.features,solid_boundary=track.data.get('environment')!='open_field')
             self.differential._bricks=self.differential.world.bricks
             native={k:cfg[k] for k in self.differential.config}
             controller=self.__dict__.get('_controller_candidate')
@@ -387,6 +388,11 @@ class UnifiedSimulator:
             self.track=track if custom else self._legacy_track()
         if self.replay:self.replay.reset()
         self.drive_model=model;self.config=cfg
+        self.gate_task=None
+        if self.track.data.get('mission',{}).get('kind')=='electromagnetic_gates':
+            from integrations.gate_task import GateTask
+            self.gate_task=GateTask(self.track.features,self.track.data['mission'],int(cfg['seed']),(self.x,self.y,self.yaw))
+        if self.legacy is not None:self.legacy.gate_task=self.gate_task if model=='front_steer' else None
         self.samples=[]
         self._vision=None;self._frame_id=0;self._last_pixels=None;self._frame_new=False
         self._emit('reset')
@@ -545,6 +551,7 @@ class UnifiedSimulator:
             try:
                 self.kernel.step(1)
                 if old_state is not None:self._scene_collision(old_state,lengths)
+                self.advance_task()
             except Exception as error:
                 self.stop();self._plugin_events.append({'event':str(error),'t':self.time})
                 if isinstance(error,SensorError):
@@ -579,6 +586,15 @@ class UnifiedSimulator:
         status=self.kernel.status
         return 'completed' if status=='passed' else status
 
+    def advance_task(self):
+        if self.gate_task is None:return
+        task=self.gate_task
+        task.before_sample(self.time)
+        task.advance(self.time,(self.x,self.y,self.yaw))
+        self.penalty_seconds=task.penalty_s
+        if task.completed and self.kernel.status=='running':
+            self.kernel.status='passed' if self.drive_model=='front_steer' else 'completed'
+
     def telemetry(self):
         if self.drive_model=='differential':return self.differential.telemetry()
         row=self.legacy.telemetry()
@@ -606,6 +622,15 @@ class UnifiedSimulator:
         native.update(config=dict(self.config),state=self.telemetry(),recording=bool(self.replay and self.replay.run),
                       recording_error=self.replay.error if self.replay else '',drive_model=self.drive_model,
                       penalty_seconds=self.penalty_seconds,total_seconds=self.time+self.penalty_seconds)
+        if self.gate_task is not None:native['gate_task']=self.gate_task.snapshot()
+        status=self._status()
+        reasons={'off_track':'车辆偏离参考路线超过 1 m，本轮已停止。请检查转向输出与相机输入后重跑。',
+                 'collision':'检测到车辆与门框、障碍物或墙面的接触，本轮已停止。',
+                 'timeout':'本轮达到 180 s 时间上限。'}
+        reason=reasons.get(status,'')
+        if status=='stopped' and self.drive_model=='front_steer' and self.events:
+            reason=self.events[-1].get('fault','')
+        native['stop_reason']=native.get('error') or reason
         if self.runtime and self.runtime.has_filter('snapshot'):
             base=self.legacy_snapshot(native)
             augmented=self._apply('snapshot',base)
@@ -664,7 +689,8 @@ class UnifiedSimulator:
             return translate(rotate(box(-.20,-.095,.20,.095),pose[2],use_radians=True),pose[0],pose[1])
         old_pose=tuple(old_state[key] for key in ('x','y','yaw'))
         swept=unary_union([body(old_pose),body((self.x,self.y,self.yaw))]).convex_hull
-        if not self.track.room.covers(swept) or any(swept.intersects(shape) for shape in obstacle_shapes(self.track)):
+        boundary_hit=self.track.data.get('environment')!='open_field' and not self.track.room.covers(swept)
+        if boundary_hit or any(swept.intersects(shape) for shape in obstacle_shapes(self.track)):
             for key,length in lengths.items():del old_state[key][length:]
             self.legacy.__dict__.update(old_state)
             self.legacy.status='collision'

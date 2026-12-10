@@ -154,7 +154,8 @@ def footprint_info(config):
 
 class CollisionWorld:
     """Static brick polygons and the complete, possibly concave room boundary."""
-    def __init__(self, room_polygon, features):
+    def __init__(self, room_polygon, features, *, solid_boundary=True):
+        self.solid_boundary=solid_boundary
         self.room = room_polygon
         if self.room.is_empty or not self.room.is_valid or self.room.geom_type != 'Polygon':
             raise ValueError('房间碰撞边界必须是有效多边形。')
@@ -242,7 +243,7 @@ class CollisionWorld:
         origin = Point(start[:2])
         # This inscribed-circle proof also works for concave room polygons:
         # no point can reach any boundary within this motion's radius bound.
-        check_walls = (not self.room.covers(origin)
+        check_walls = self.solid_boundary and (not self.room.covers(origin)
                        or origin.distance(self.room.boundary) <= radius + centre_travel + CONTACT_TOLERANCE_M)
         candidates = [brick for brick in self.bricks
                       if math.dist(start[:2], brick[1]) <= radius + brick[2] + centre_travel + .20]

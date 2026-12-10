@@ -17,7 +17,7 @@ def package(output=None):
                 'requirements.txt','requirements-desktop.txt','requirements-dev.txt','README.md','NOTICE.md','LICENSE','使用教程.html'}
     modules={'collision.py','controller_worker.py','demo_avoidance.py','differential.py','hardware_link.py',
              'replay_store.py','server.py','sim_replay.py','start.py','track.py','workspace_controller.py','example_controller.py'}
-    doc_names={'UNIFIED_APP.md','CODE_IMPORT.md','中文使用教程.md','RELEASE_NOTES.md','PLUGIN_DEVELOPMENT.md','PLUGIN_KERNEL.md','SCENE_PLUGINS.md','SENSOR_PLUGINS.md','CONTROLLER_PLUGINS.md','APP_UPDATES.md','PLUGIN_ASSEMBLY_PLAN.md','APP_ASSEMBLY.md','ENGINES.md','UI_V2.md','FEATURE_PARITY.md'}
+    doc_names={'OPEN_FIELDS.md','UNIFIED_APP.md','CODE_IMPORT.md','中文使用教程.md','RELEASE_NOTES.md','PLUGIN_DEVELOPMENT.md','PLUGIN_KERNEL.md','SCENE_PLUGINS.md','SENSOR_PLUGINS.md','CONTROLLER_PLUGINS.md','APP_UPDATES.md','PLUGIN_ASSEMBLY_PLAN.md','APP_ASSEMBLY.md','ENGINES.md','UI_V2.md','FEATURE_PARITY.md'}
     tool_names={'tools/create_plugin.py','tools/verify_assembled_desktop.py'}
     asset_roots={'control_src','sdk','examples','web','gatecar_plugins','gatecar_kernel','gatecar_updates','integrations'}
     asset_extensions={'.py','.c','.cpp','.h','.js','.css','.html','.json','.glb','.svg','.png','.jpg','.md','.txt','.ps1'}
@@ -46,7 +46,8 @@ def package(output=None):
             files.add(p)
     # Do not silently publish a source release missing a newly added package or
     # configuration merely because it was never added to version control.
-    required={'gatecar_plugins/assembly.py','gatecar_plugins/session.py','gatecar_plugins/_data_copy.py','gatecar_plugins/simulation_contracts.py',
+    required={'integrations/open_field.py','integrations/gate_task.py','integrations/field_camera.py','docs/OPEN_FIELDS.md',
+              'gatecar_plugins/assembly.py','gatecar_plugins/session.py','gatecar_plugins/_data_copy.py','gatecar_plugins/simulation_contracts.py',
               'gatecar_plugins/application_commands.py','gatecar_plugins/transport.py','gatecar_plugins/ui.py',
               'gatecar_plugins/builtin_services.py','gatecar_plugins/execution.py','gatecar_plugins/workbench.py','gatecar_plugins/workbench_plugins.py','gatecar_plugins/web/workbench-bridge.js','gatecar_plugins/web/workbench-heartbeat.js',
               'examples/desktop.json','examples/browser.json','examples/headless-minimal.json',

@@ -25,8 +25,19 @@ export async function mount(ctx) {
       drawing.beginPath(); points.forEach((p, i) => { const [x,y] = point(p); i ? drawing.lineTo(x,y) : drawing.moveTo(x,y); });
       if (closed) drawing.closePath(); drawing.strokeStyle = color; drawing.lineWidth = width; drawing.stroke();
     };
+    const polygon=(points)=>{points.forEach((p,i)=>{const [x,y]=point(p);i?drawing.lineTo(x,y):drawing.moveTo(x,y);});drawing.closePath();};
+    if(scene?.room?.vertices){drawing.beginPath();polygon(scene.room.vertices);drawing.fillStyle=scene.background_color||'#374373';drawing.fill();}
+    for(const road of scene?.road?.polygons||[]){drawing.beginPath();polygon(road.exterior);for(const hole of road.holes||[])polygon(hole);drawing.fillStyle=scene.road_color||'#fff';drawing.fill('evenodd');}
     stroke(scene?.room?.vertices, '#6d7f8d', 2, true);
-    stroke(scene?.route?.points, '#fff', Math.max(3, (scene?.road_width_m || .6)*scale), true);
+    for(const f of scene?.features||[]){
+      if(f.collision_only)continue;
+      const [x,y]=point(f.centre);drawing.save();drawing.translate(x,y);drawing.rotate(-(f.heading_rad||0));
+      drawing.fillStyle=f.color||'#b97849';drawing.strokeStyle=f.color||'#e6a24d';
+      if(f.radius_m){drawing.beginPath();drawing.arc(0,0,f.radius_m*scale,0,Math.PI*2);drawing.fill();}
+      else if(f.kind==='gate'){drawing.lineWidth=3;drawing.beginPath();drawing.moveTo(0,-f.width_m*scale/2);drawing.lineTo(0,f.width_m*scale/2);drawing.stroke();}
+      else if(f.length_m&&f.width_m)drawing.strokeRect(-f.length_m*scale/2,-f.width_m*scale/2,f.length_m*scale,f.width_m*scale);
+      drawing.restore();
+    }
     stroke(native.trace, '#1679a7', 3);
     const [x,y] = point([state.x_m,state.y_m]);
     drawing.save(); drawing.translate(x,y); drawing.rotate(-state.yaw_deg*Math.PI/180);
@@ -76,7 +87,7 @@ export async function mount(ctx) {
     }finally{initializing=false;}
   }
   ctx.cleanup(disposeRenderer);
-  ctx.interval(()=>{updateVisibility();if(renderer)ctx.element.dataset.renderFrames=String(renderer.diagnostics().renderFrameCount);},200);
+  ctx.interval(()=>{updateVisibility();if(renderer){const d=renderer.diagnostics();ctx.element.dataset.renderFrames=String(d.renderFrameCount);ctx.element.dataset.modelLoaded=String(d.modelLoaded);}},200);
   ctx.subscribe('workbench.visibility',()=>updateVisibility());
   ctx.subscribe('state', value => {lastLive=value;if(!replay) display(value);});
   ctx.subscribe('scene.changed', setScene);

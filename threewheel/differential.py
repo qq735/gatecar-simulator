@@ -77,7 +77,7 @@ class Simulator:
         self.launch_progress=0.;self.launch_done=self.track.launch_length==0
         self.obstacle_contacts=[];self.active_obstacle_contacts=[]
         self.minimum_brick_clearance_m=float('inf')
-        self.demo_path=DemoPath(self.track.points,True,[f for f in self.track.features if f.get('kind')in('brick','obstacle')],cfg['speed_m_s'],cfg['track_width_m'])
+        self.demo_path=DemoPath(self.track.points,self.track.closed,[f for f in self.track.features if f.get('kind')in('brick','obstacle')],cfg['speed_m_s'],cfg['track_width_m'])
         self.demo_progress=0.
         self.demo_launch=DemoPath(self.track.launch_points,False,speed_limit=min(.8,cfg['speed_m_s']),track_width=cfg['track_width_m'],launch=True)if self.track.launch_length else None
         self.trace=[];self.history=[];self.camera=np.zeros((60,80),dtype=np.uint8);self.line_valid=False;self.line_error=0.
@@ -409,7 +409,8 @@ class Simulator:
         if c['mode']!='demo':self.progress,_=self.track.locate([self.x,self.y],self.progress)
         if self.tick%4==0:self.trace.append([self.x,self.y])
         if self.tick%10==0:self.history.append(self.telemetry())
-        if self.status=='running'and self.launch_done and self.progress-self.start_progress>=self.track.length-.06:self.status='completed'
+        route_task=self.track.data.get('environment')!='open_field' or c['mode']=='demo'
+        if route_task and self.status=='running'and self.launch_done and self.progress-self.start_progress>=self.track.length-.06:self.status='completed'
         if self.status=='running' and self.tick*DT>=180:self.status='timeout'
         if self.replay and self.status!='running':
             self.replay.close(self.status)

@@ -101,4 +101,8 @@ def validate_map(data):
     order = data.get('gate_order')
     if not isinstance(order, list) or not 1 <= len(order) <= 8 or any(not isinstance(uid, str) for uid in order) or len(order) != len(gates) or set(order) != gates:
         raise ValueError('请设置 1–8 扇门，穿门顺序须包含每扇门一次')
-    return dict(version=1, name=name.strip(), width=width, height=height, objects=list(normalized.values()), gate_order=order)
+    result=dict(version=1, name=name.strip(), width=width, height=height, objects=list(normalized.values()), gate_order=order)
+    if 'environment' in data:
+        if data['environment']!='open_field':raise ValueError('无效的开放场地环境')
+        result['environment']='open_field'
+    return result

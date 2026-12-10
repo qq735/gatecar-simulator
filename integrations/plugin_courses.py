@@ -30,7 +30,7 @@ def prepare_scene(data, *, gate_posts=False, name='plugin-track.json'):
                 ids.add(identifier)
         data = {**track.data,'features':features}
         track = Track.from_data(data,name=name)
-    if not track.closed:
+    if not track.closed and track.data.get('environment')!='open_field':
         raise ValueError('插件场地当前需要闭合路线')
     if not math.isfinite(track.length) or track.length > 5000:
         raise ValueError('插件路线长度须不超过 5 km')
@@ -41,7 +41,7 @@ def prepare_scene(data, *, gate_posts=False, name='plugin-track.json'):
     for a,b,count in zip(track.points, track.points[1:], counts):
         points.extend(np.linspace(a,b,int(count),endpoint=False).tolist())
     points.append(track.points[-1].tolist())
-    return Track.from_data({**track.data,'route':dict(points=points,closed=True)},name=name)
+    return Track.from_data({**track.data,'route':dict(points=points,closed=track.closed)},name=name)
 
 
 def scene_data(item):
@@ -54,6 +54,9 @@ def scene_data(item):
     if item['kind'] != 'map':
         raise ValueError('请选择地图或白道插件')
     layout = item['map']
+    if layout.get('environment')=='open_field':
+        from integrations.open_field import compile_field
+        return compile_field(item)
     objects = {obj['id']: obj for obj in layout['objects']}
     start = next(obj for obj in objects.values() if obj['type'] == 'start')
     # V1 maps have no road geometry: their gate order defines a demo centreline.
@@ -109,6 +112,7 @@ class TrackCourse:
     def __init__(self, track):
         from course import Course
         self.track = track
+        self.open_field=track.data.get('environment')=='open_field'
         self.kind = 'plugin'
         self.points,self.ds,self.s,self.length,self.tree = track.points,track.ds,track.s,track.length,track.tree
         self.tags = ['直道'] * len(self.points)
@@ -127,12 +131,21 @@ class TrackCourse:
         self._locate = Course.locate
 
     def locate(self,xy,progress=None):
+        if self.open_field:
+            distance,index=self.tree.query(xy)
+            return float(self.s[index]),float(distance),int(index)
         return self._locate(self,xy,progress)
 
     def pose(self,progress):return self.track.pose(progress)
     def target(self,progress,lookahead=.4):return self.track.pose(progress+lookahead)[0]
     def element(self,progress,index):return '直道',0
-    def height(self,xy):return np.zeros(np.asarray(xy).shape[:-1])
+    def height(self,xy):
+        p=np.asarray(xy);height=np.zeros(p.shape[:-1])
+        for feature in self.track.features:
+            if feature['kind']=='bump':
+                r=np.linalg.norm(p-np.asarray(feature['centre']),axis=-1)/feature['radius_m']
+                height=np.maximum(height,feature['height_m']*np.sqrt(np.maximum(0,1-r*r)))
+        return height
     def is_road(self,xy,width,gap):
         p = np.asarray(xy)
         return self.track.surface(p[...,0],p[...,1]) > 128
