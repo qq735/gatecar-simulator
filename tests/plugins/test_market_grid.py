@@ -39,6 +39,7 @@ def test_discovery_and_management_use_three_columns_and_adapt(tmp_path):
                     if selector=='#offers' and rows.count()==0:
                         market.get_by_role('button',name=re.compile('^浏览 ')).first.click()
                     expect(rows).to_have_count(6)
+                    expect(rows.first).to_be_visible()
                     boxes=rows.evaluate_all('nodes=>nodes.map(n=>{const b=n.getBoundingClientRect();return {x:b.x,y:b.y,w:b.width}})')
                     assert sum(abs(b['y']-boxes[0]['y'])<1 for b in boxes)==columns,(width,selector,boxes)
                     assert boxes[columns]['y']>boxes[0]['y']
