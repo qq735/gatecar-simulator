@@ -425,18 +425,32 @@ def test_ui_unload_and_tab_close_pause_driver_and_workbench_close_saves_recordin
             browser=runtime.chromium.launch(headless=True)
             try:
                 page=browser.new_page()
-                page.goto(app.kernel.root.get('transport.http').endpoint)
+                endpoint=app.kernel.root.get('transport.http').endpoint
+                page.goto(endpoint)
                 page.wait_for_function('window.__gatecarWorkbench?.ready===true',polling=100)
-                request(workbench.endpoint,'/api/run',{})
-                app.kernel.root.disable('ui-default')
-                deadline=time.monotonic()+5
-                while workbench.state()['workbench_running']:
-                    assert time.monotonic()<deadline
-                    page.wait_for_timeout(50)
-                app.kernel.root.enable('ui-default')
-                page.goto(app.kernel.root.get('transport.http').endpoint)
+                assert request(workbench.endpoint,'/api/run',{})[0]==200
+                assert workbench.state()['workbench_running']
+                # The SDK disposes the old shell and reloads this tab on invalidation.
+                # Hold that navigation until the replacement shell can serve its document.
+                pending=[]
+                page.route(endpoint+'/',lambda route:pending.append(route),times=1)
+                with page.expect_navigation(wait_until='domcontentloaded') as restored:
+                    app.kernel.root.disable('ui-default')
+                    deadline=time.monotonic()+5
+                    while workbench.state()['workbench_running']:
+                        assert time.monotonic()<deadline,'Unloading the UI did not pause the driver'
+                        page.wait_for_timeout(50)
+                    deadline=time.monotonic()+30
+                    while not pending:
+                        assert time.monotonic()<deadline,'The disposed shell did not reload'
+                        page.wait_for_timeout(50)
+                    assert pending[0].request.is_navigation_request()
+                    assert pending[0].request.frame==page.main_frame
+                    app.kernel.root.enable('ui-default')
+                    pending[0].continue_()
+                assert restored.value.ok
                 page.wait_for_function('window.__gatecarWorkbench?.ready===true',polling=100)
-                request(workbench.endpoint,'/api/run',{})
+                assert request(workbench.endpoint,'/api/run',{})[0]==200
                 page.frame_locator('iframe[data-workbench-page="simulation"]').locator('body').evaluate('''() => {
                     const until=performance.now()+6500;
                     while(performance.now()<until){}
