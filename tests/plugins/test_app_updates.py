@@ -132,6 +132,8 @@ def test_workbench_updates_show_the_current_action(remote,tmp_path,desktop):
             download=page.get_by_role('button',name='下载更新',exact=True)
             expect(download).to_be_visible()
             expect(check).to_be_hidden()
+            recheck=page.get_by_role('button',name='重新检查',exact=True)
+            expect(recheck).to_be_visible()
             if desktop:
                 download.click()
             else:
@@ -140,7 +142,7 @@ def test_workbench_updates_show_the_current_action(remote,tmp_path,desktop):
                 download.click()
                 retry=page.get_by_role('button',name='重试下载')
                 expect(retry).to_be_visible()
-                expect(page.get_by_role('button',name='重新检查')).to_be_visible()
+                expect(recheck).to_be_visible()
                 server.checksum=checksum
                 retry.click()
             expect(save).to_be_visible(timeout=15000)
@@ -158,6 +160,10 @@ def test_workbench_updates_show_the_current_action(remote,tmp_path,desktop):
                 with page.expect_download() as saved:save.click()
                 assert saved.value.suggested_filename=='gatecar-simulator.zip'
                 assert saved.value.path().read_bytes()==server.payload
+            server.release=dict(server.release,tag_name='v0.0.1',html_url=f'https://github.com/{REPOSITORY}/releases/tag/v0.0.1')
+            recheck.click()
+            expect(page.get_by_label('应用更新状态')).to_have_text('已是最新版本')
+            expect(recheck).to_be_hidden()
             assert not errors
         finally:
             browser.close()

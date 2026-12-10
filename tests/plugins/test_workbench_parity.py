@@ -80,21 +80,30 @@ def test_default_desktop_exposes_both_vehicles_and_full_feature_navigation(tmp_p
                 errors=[]
                 page.on('pageerror',lambda error:errors.append(str(error)))
                 page.goto(host.endpoint)
-                page.wait_for_function('window.__gatecarWorkbench?.ready===true')
+                page.wait_for_function('window.__gatecarWorkbench?.ready===true',polling=100)
                 page.screenshot(path=str(ROOT/'build/verification/workbench-default.png'),full_page=True)
-                page.get_by_role('button',name='四轮舵机 / 电磁门',exact=True).click()
-                page.wait_for_function('window.__gatecarWorkbench?.state?.drive_model==="front_steer"')
-                assert request(host.endpoint,'/api/state')[1]['engine']['drive_model']=='front_steer'
+                # Model selection is committed before its replacement track finishes loading.
+                track_url=app.kernel.root.get('application.workbench').endpoint+'/api/track'
+                held=[]
+                page.route(track_url,lambda route:held.append(route),times=1)
+                try:
+                    with page.expect_request(track_url):
+                        page.get_by_role('button',name='四轮舵机 / 电磁门',exact=True).click()
+                    page.wait_for_function('window.__gatecarWorkbench?.state?.drive_model==="front_steer"',polling=100)
+                    assert request(host.endpoint,'/api/state')[1]['engine']['drive_model']=='front_steer'
+                    assert len(held)==1
+                finally:
+                    for route in held:route.continue_()
                 frame=page.frames[1]
-                frame.wait_for_function('window.__threewheelTest?.get3d().displayModel==="front-steer"')
+                frame.wait_for_function('window.__threewheelTest?.get3d().displayModel==="front-steer"',polling=100)
                 page.screenshot(path=str(ROOT/'build/verification/workbench-fourwheel.png'),full_page=True)
                 page.get_by_role('button',name='三轮差速',exact=True).click()
-                page.wait_for_function('window.__gatecarWorkbench?.state?.drive_model==="differential"')
+                page.wait_for_function('window.__gatecarWorkbench?.state?.drive_model==="differential"',polling=100)
                 simulation=page.frame_locator('iframe[data-workbench-page="simulation"]')
                 simulation.locator('#run').click()
-                page.wait_for_function('window.__gatecarWorkbench?.state?.state?.time_s>0.02')
+                page.wait_for_function('window.__gatecarWorkbench?.state?.state?.time_s>0.02',polling=100)
                 simulation.locator('#pause').click()
-                page.wait_for_function('window.__gatecarWorkbench?.running===false')
+                page.wait_for_function('window.__gatecarWorkbench?.running===false',polling=100)
                 page.get_by_role('button',name='代码工作区',exact=True).click()
                 simulation.locator('.cm-content').wait_for()
                 assert simulation.get_by_role('button',name='新建',exact=True).is_visible()
@@ -128,6 +137,41 @@ def test_default_desktop_exposes_both_vehicles_and_full_feature_navigation(tmp_p
                 raise
             finally:
                 browser.close()
+
+
+def test_update_controls_belong_to_the_shell_or_standalone_plugin_section(tmp_path):
+    import threading
+    from threewheel.server import Server
+    from track import Track
+    playwright=pytest.importorskip('playwright.sync_api')
+    with Application(configuration(tmp_path),ROOT/'examples') as app, playwright.sync_playwright() as runtime:
+        browser=runtime.chromium.launch()
+        try:
+            page=browser.new_page()
+            legacy_requests=[]
+            page.on('request',lambda req:legacy_requests.append(req.url) if req.url.endswith('/api/plugin-updates') else None)
+            page.goto(app.kernel.root.get('transport.http').endpoint+'/#simulation/sensors')
+            frame=page.frame_locator('iframe[data-workbench-page="simulation"]')
+            frame.locator('#pluginList').get_by_role('button',name='恢复内置场地').wait_for()
+            assert frame.get_by_label('应用更新状态').count()==0
+            page.get_by_role('button',name='设置',exact=True).click()
+            page.get_by_role('button',name='检查更新',exact=True).wait_for()
+            assert not legacy_requests
+
+            with Server(('127.0.0.1',0),Track(ROOT/'threewheel/data/course.json'),unified=True,
+                        plugin_dir=tmp_path/'standalone') as server:
+                thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
+                try:
+                    page.goto(f'http://127.0.0.1:{server.server_port}')
+                    section=page.locator('#pluginList')
+                    section.get_by_role('heading',level=3,name='当前版本',exact=False).wait_for()
+                    section.get_by_role('button',name='检查更新',exact=True).wait_for()
+                    assert len(legacy_requests)==1
+                finally:
+                    page.close()
+                    server.shutdown()
+                    thread.join()
+        finally:browser.close()
 
 
 def test_market_install_opens_management_and_standalone_keeps_its_navigation(tmp_path):
@@ -185,7 +229,22 @@ def test_default_workbench_calibration_collision_and_csv_in_browser(tmp_path):
                 page.wait_for_function('window.__gatecarWorkbench?.state?.config?.camera_height_m===0.2',polling=100)
                 page.get_by_role('button',name='碰撞验证',exact=True).click()
                 simulation.locator('#startCollisionTest').click()
-                page.wait_for_function('Boolean(window.__gatecarWorkbench?.state?.collision)',polling=100,timeout=30000)
+                # Another 30 seconds are earned only by visible forward simulation progress.
+                last_time=0
+                deadline=time.monotonic()+90
+                while True:
+                    remaining_ms=int((deadline-time.monotonic())*1000)
+                    assert remaining_ms>0, f'Collision still absent after 90 seconds; last simulation time {last_time}'
+                    progress=page.wait_for_function("""last => {
+                        const state = window.__gatecarWorkbench?.state;
+                        if (state?.collision) return 'collision';
+                        const seconds = state?.state?.time_s;
+                        return seconds > last ? seconds : false;
+                    }""",arg=last_time,polling=100,timeout=min(30000,remaining_ms))
+                    try: observed=progress.json_value()
+                    finally: progress.dispose()
+                    if observed=='collision':break
+                    last_time=observed
                 assert simulation.locator('#collisionSummary').inner_text().startswith('已碰撞并停止')
                 assert simulation.locator('#run').inner_text()=='重置后开始'
                 simulation.locator('#showCollisionPoint').click()
@@ -207,8 +266,11 @@ def test_workbench_observes_real_steps_without_shell_animation_frames(tmp_path):
     with Application(configuration(tmp_path),ROOT/'examples') as app:
         with playwright.sync_playwright() as runtime:
             browser=runtime.chromium.launch(headless=True)
+            page=browser.new_page()
+            errors=[]
+            page.on('pageerror',lambda error:errors.append(str(error)))
+            page.on('requestfailed',lambda req:errors.append(f'{req.method} {req.url}: {req.failure}'))
             try:
-                page=browser.new_page()
                 # Exercise state delivery separately from continuous-run throughput.
                 page.add_init_script('if(window===window.parent)window.requestAnimationFrame=()=>0')
                 page.goto(app.kernel.root.get('transport.http').endpoint)
@@ -221,6 +283,9 @@ def test_workbench_observes_real_steps_without_shell_animation_frames(tmp_path):
                     assert state['state']['time_s']==expected
                     page.wait_for_function('t=>window.__gatecarWorkbench?.state?.state?.time_s===t',arg=expected,polling=100)
                     assert simulation.locator('#time').inner_text()==f'{expected:.2f} s'
+            except Exception:
+                browser_failure(page,app,'workbench-no-shell-animation-failure',errors)
+                raise
             finally:browser.close()
 
 
@@ -361,7 +426,7 @@ def test_ui_unload_and_tab_close_pause_driver_and_workbench_close_saves_recordin
             try:
                 page=browser.new_page()
                 page.goto(app.kernel.root.get('transport.http').endpoint)
-                page.wait_for_function('window.__gatecarWorkbench?.ready===true')
+                page.wait_for_function('window.__gatecarWorkbench?.ready===true',polling=100)
                 request(workbench.endpoint,'/api/run',{})
                 app.kernel.root.disable('ui-default')
                 deadline=time.monotonic()+5
@@ -370,7 +435,7 @@ def test_ui_unload_and_tab_close_pause_driver_and_workbench_close_saves_recordin
                     page.wait_for_timeout(50)
                 app.kernel.root.enable('ui-default')
                 page.goto(app.kernel.root.get('transport.http').endpoint)
-                page.wait_for_function('window.__gatecarWorkbench?.ready===true')
+                page.wait_for_function('window.__gatecarWorkbench?.ready===true',polling=100)
                 request(workbench.endpoint,'/api/run',{})
                 page.frame_locator('iframe[data-workbench-page="simulation"]').locator('body').evaluate('''() => {
                     const until=performance.now()+6500;
@@ -406,7 +471,7 @@ def test_transient_host_poll_failure_keeps_workbench_and_recovers(tmp_path,path)
             try:
                 page=browser.new_page()
                 page.goto(endpoint)
-                page.wait_for_function('window.__gatecarWorkbench?.ready===true')
+                page.wait_for_function('window.__gatecarWorkbench?.ready===true',polling=100)
                 page.route(endpoint+path,lambda route:route.fulfill(status=503,content_type='application/json',
                     body='{"error":"Temporary transport failure"}'),times=1)
                 page.wait_for_function('document.querySelector("[data-ui-error]")?.textContent.includes("Temporary transport failure")',polling=100)
@@ -414,7 +479,7 @@ def test_transient_host_poll_failure_keeps_workbench_and_recovers(tmp_path,path)
                 assert page.evaluate('window.__gatecarWorkbench.ready')
                 page.wait_for_function('document.querySelector("[data-ui-error]")?.textContent===""',polling=100)
                 page.get_by_role('button',name='四轮舵机 / 电磁门',exact=True).click()
-                page.wait_for_function('window.__gatecarWorkbench?.state?.drive_model==="front_steer"')
+                page.wait_for_function('window.__gatecarWorkbench?.state?.drive_model==="front_steer"',polling=100)
                 assert request(endpoint,'/api/state')[1]['engine']['drive_model']=='front_steer'
             finally:
                 browser.close()
@@ -445,7 +510,7 @@ def setup(ctx):
             try:
                 page=browser.new_page(viewport={'width':1280,'height':900})
                 page.goto(app.kernel.root.get('transport.http').endpoint)
-                page.wait_for_function('window.__gatecarWorkbench?.ready===true')
+                page.wait_for_function('window.__gatecarWorkbench?.ready===true',polling=100)
                 page.get_by_role('button',name='设置',exact=True).click()
                 page.get_by_role('button',name='服务与执行链',exact=True).click()
                 assert request(endpoint,'/api/plugins/host/v1/enable',{'id':'restored-ui'})[0]==200
@@ -483,7 +548,7 @@ def test_workbench_hidden_view_recovers_without_canvas_errors(tmp_path):
                 errors=[]
                 page.on('pageerror',lambda error:errors.append(str(error)))
                 page.goto(app.kernel.root.get('transport.http').endpoint)
-                page.wait_for_function('window.__gatecarWorkbench?.ready===true')
+                page.wait_for_function('window.__gatecarWorkbench?.ready===true',polling=100)
                 frame=page.frames[1]
                 frame.evaluate("window.__threewheelTest.setView('2d')")
                 page.locator('iframe[data-workbench-page="simulation"]').evaluate('(frame)=>frame.hidden=true')
@@ -499,15 +564,21 @@ def test_workbench_state_updates_without_animation_frames(tmp_path):
     with Application(configuration(tmp_path),ROOT/'examples') as app:
         with playwright.sync_playwright() as runtime:
             browser=runtime.chromium.launch(headless=True)
+            page=browser.new_page()
+            errors=[]
+            page.on('pageerror',lambda error:errors.append(str(error)))
+            page.on('requestfailed',lambda req:errors.append(f'{req.method} {req.url}: {req.failure}'))
             try:
-                page=browser.new_page()
                 page.goto(app.kernel.root.get('transport.http').endpoint)
-                page.wait_for_function('window.__gatecarWorkbench?.ready===true')
+                page.wait_for_function('window.__gatecarWorkbench?.ready===true',polling=100)
                 frame=page.frames[1]
                 frame.evaluate('window.requestAnimationFrame=()=>0')
                 page.wait_for_timeout(400)
                 request(app.kernel.root.get('application.workbench').endpoint,'/api/run',{})
                 page.wait_for_function('window.__gatecarWorkbench?.state?.state?.time_s>0.2',polling=100,timeout=8000)
+            except Exception:
+                browser_failure(page,app,'workbench-no-animation-failure',errors)
+                raise
             finally:browser.close()
 
 

@@ -132,6 +132,7 @@ export class ThreeView {
     if (!container) throw new Error('缺少3D视图容器。');
     this.container = container;
     this.disposed = false;
+    this._needsRender = true;
     this.track = null; this.snapshot = null; this.cameraMode = 'orbit'; this.routeVisible = false;
     this.wheelAngles = [0, 0, 0]; this.lastTime = 0;
     this.poseSamples = []; this.renderTimeS = 0; this.renderYawRad = 0;
@@ -160,11 +161,15 @@ export class ThreeView {
       container.dispatchEvent(new CustomEvent('threeviewerror', { detail: { message: '3D显卡上下文已丢失，可切回2D或刷新。' } }));
     };
     this.renderer.domElement.addEventListener('webglcontextlost', this._contextLost);
+    this._contextRestored = () => { this._needsRender = true; };
+    this.renderer.domElement.addEventListener('webglcontextrestored', this._contextRestored);
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color('#dce5eb');
     this.camera = new THREE.PerspectiveCamera(42, 1, .02, 60);
     this.camera.position.set(8, 8, 6);
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
+    this._cameraChanged = () => { this._needsRender = true; };
+    this.controls.addEventListener('change', this._cameraChanged);
     this.controls.enableDamping = true; this.controls.dampingFactor = .085;
     this.controls.minDistance = .18; this.controls.maxDistance = 26;
     this.controls.maxPolarAngle = Math.PI / 2 - .015;
@@ -196,19 +201,27 @@ export class ThreeView {
       const dt = Math.max(0, Math.min(.1, (now - this._lastFrameMs) / 1000));
       this._lastFrameMs = now;
       if (!this.container.clientWidth || !this.container.clientHeight) return;
-      this._renderBufferedPose(now);
+      if (this.poseSamples.length && this.renderTimeS < this.poseSamples.at(-1).t) {
+        const previous = this.renderTimeS;
+        this._renderBufferedPose(now);
+        if (previous !== this.renderTimeS) this._needsRender = true;
+      }
       if (this.cameraMode === 'follow' && this.snapshot) this._followCamera(false, dt);
       else this.controls.update();
+      if (now - this._fpsStartMs >= 1000) {
+        this._diagnostics.renderFPS = this._fpsFrames * 1000 / (now - this._fpsStartMs);
+        this._fpsFrames = 0; this._fpsStartMs = now;
+      }
+      // A paused CAD view can contain hundreds of thousands of triangles. Let
+      // the compositor reuse the last image while the scene and camera are still.
+      if (!this._needsRender) return;
+      this._needsRender = false;
       this.renderer.render(this.scene, this.camera);
       this._diagnostics.renderCalls = this.renderer.info.render.calls;
       this._diagnostics.triangles = this.renderer.info.render.triangles;
       this._diagnostics.ready = Boolean(this.track);
       this._diagnostics.renderFrameCount++;
       this._fpsFrames++;
-      if (now - this._fpsStartMs >= 1000) {
-        this._diagnostics.renderFPS = this._fpsFrames * 1000 / (now - this._fpsStartMs);
-        this._fpsFrames = 0; this._fpsStartMs = now;
-      }
     };
     this.frame = requestAnimationFrame(this._animate);
   }
@@ -247,6 +260,7 @@ export class ThreeView {
       }
       disposeTree(original);
       this.vehiclePitch.add(this.cadModel);
+      this._needsRender = true;
       this._syncDisplayModel();
       this._diagnostics.modelLoaded = true;
       this._diagnostics.modelKind = 'latest-solidworks-three-wheel-CAD';
@@ -267,6 +281,8 @@ export class ThreeView {
       this.cameraModel = gltf.scene;
       this.cameraModel.name = 'Seekfree camera,8x6x200mm pole and adjustable mount';
       this.vehiclePitch.add(this.cameraModel);
+      this._syncDisplayModel();
+      this._needsRender = true;
       let parts = 0;
       this.cameraModel.traverse(o => { if (o.isMesh) parts++; });
       this._diagnostics.cameraModelLoaded = true;
@@ -349,6 +365,7 @@ export class ThreeView {
   }
 
   setTrack(track) {
+    this._needsRender = true;
     this.track = track;
     this._updateCollision(null);
     if (this.world) { this.scene.remove(this.world); disposeTree(this.world); }
@@ -454,6 +471,7 @@ export class ThreeView {
     const reset = !latest || profileChanged || sample.t < latest.t - 1e-8 || (sample.t <= latest.t + 1e-8 && !samePose);
     const terminal = ['collision', 'stopped', 'completed', 'timeout'].includes(snapshot.status);
     if (reset || terminal) {
+      if (reset || !samePose || this.renderTimeS !== sample.t || previous?.status !== snapshot.status) this._needsRender = true;
       this.poseSamples = [sample]; this.renderTimeS = sample.t;
       this.wheelAngles = [0, 0, 0]; this.lastTime = sample.t;
       this._applyPose(sample);
@@ -509,6 +527,7 @@ export class ThreeView {
     if (!this.trace) return;
     const count = Math.min(points.length, TRACE_CAPACITY), first = points[points.length - count];
     if (reset || !count) {
+      if (this._traceCount) this._needsRender = true;
       this._traceCount = 0; this._traceFirst = null; this.trace.geometry.setDrawRange(0, 0);
       this._diagnostics.tracePointCount = 0;
     }
@@ -518,6 +537,7 @@ export class ThreeView {
     // rewrite the existing buffer in place; never dispose/reallocate geometry.
     const start = sameFirst && count >= this._traceCount ? this._traceCount : 0;
     if (start === count) return;
+    this._needsRender = true;
     for (let i = start; i < count; i++) {
       const p = points[points.length - count + i], j = i * 3;
       this.tracePositions[j] = p[0];
@@ -535,6 +555,7 @@ export class ThreeView {
     const point = collision?.point_m;
     const visible = Array.isArray(point) && point.length >= 2 && point.slice(0, 2).every(Number.isFinite);
     if (!visible) {
+      if (this.collisionMarker?.visible) this._needsRender = true;
       if (this.collisionMarker) this.collisionMarker.visible = false;
       Object.assign(this._diagnostics, { collisionMarkerVisible: false, collisionPointM: null,
         collisionKind: null, collisionFeatureId: null, collisionPart: null });
@@ -560,6 +581,8 @@ export class ThreeView {
       this.collisionMarker = marker; this.scene.add(marker);
     }
     const [x, y] = point;
+    const oldPoint = this._diagnostics.collisionPointM;
+    if (!oldPoint || oldPoint[0] !== x || oldPoint[1] !== y) this._needsRender = true;
     this.collisionMarker.position.copy(v3(x, y, FLOOR + .014 + this._heightAt(x, y)));
     this.collisionMarker.visible = true;
     Object.assign(this._diagnostics, { collisionMarkerVisible: true, collisionPointM: [x, y],
@@ -574,17 +597,19 @@ export class ThreeView {
     const legacy=this.snapshot?.config?.drive_model==='front_steer';
     const custom=Boolean(this.pluginModel);
     const useCad = !custom && !legacy && Boolean(this.cadModel) && Math.abs(L - .137) < 1e-6;
+    const displayModel = custom?'plugin':legacy?'front-steer':useCad ? 'cad137' : Math.abs(L - .137) > 1e-6 ? 'reference150' : 'reference137';
+    if (this._diagnostics.displayModel !== displayModel) this._needsRender = true;
     if (this.cadModel) this.cadModel.visible = useCad;
     if (this.legacyModel)this.legacyModel.visible=legacy&&!custom;
     if (this.cameraModel)this.cameraModel.visible=!legacy&&!custom;
     if (this.fallback) this.fallback.visible = !custom&&!useCad&&!(legacy&&this.legacyModel);
-    this._diagnostics.displayModel = custom?'plugin':legacy?'front-steer':useCad ? 'cad137' : Math.abs(L - .137) > 1e-6 ? 'reference150' : 'reference137';
+    this._diagnostics.displayModel = displayModel;
   }
 
   _loadLegacy(){
     new GLTFLoader().load('/assets/vehicle_legacy.glb',g=>{
       if(this.disposed){disposeTree(g.scene);return;}
-      this.legacyModel=g.scene;this.vehiclePitch.add(g.scene);this._syncDisplayModel();
+      this.legacyModel=g.scene;this.vehiclePitch.add(g.scene);this._syncDisplayModel();this._needsRender=true;
     },undefined,error=>{this._diagnostics.legacyModelError=String(error.message||error);});
   }
 
@@ -593,10 +618,15 @@ export class ThreeView {
     const model=url?(await new GLTFLoader().loadAsync(url)).scene:null;
     if(token!==this.vehicleLoadToken||this.disposed){if(model)disposeTree(model);return;}
     if(this.pluginModel){this.vehiclePitch.remove(this.pluginModel);disposeTree(this.pluginModel);}
-    this.pluginModel=model;if(model)this.vehiclePitch.add(model);this._syncDisplayModel();
+    this.pluginModel=model;if(model)this.vehiclePitch.add(model);this._syncDisplayModel();this._needsRender=true;
   }
 
-  setRouteVisible(visible) { this.routeVisible = Boolean(visible); if (this.routeGroup) this.routeGroup.visible = this.routeVisible; }
+  setRouteVisible(visible) {
+    if (this.routeVisible === Boolean(visible)) return;
+    this.routeVisible = Boolean(visible);
+    if (this.routeGroup) this.routeGroup.visible = this.routeVisible;
+    this._needsRender = true;
+  }
 
   setCameraMode(mode) {
     if (!['orbit', 'top', 'follow'].includes(mode)) throw new Error('未知3D镜头模式。');
@@ -616,11 +646,13 @@ export class ThreeView {
     const cameraHeight = this.cameraModel ? .48 : .42;
     const target = rear.clone().add(new THREE.Vector3(.07 * Math.cos(yaw), targetHeight, -.07 * Math.sin(yaw)));
     const desired = rear.clone().add(new THREE.Vector3(-.52 * Math.cos(yaw) + .3 * Math.sin(yaw), cameraHeight, .52 * Math.sin(yaw) + .3 * Math.cos(yaw)));
+    if (immediate || this.camera.position.distanceToSquared(desired) > 1e-12 || !this.controls.target.equals(target)) this._needsRender = true;
     if (immediate) this.camera.position.copy(desired); else this.camera.position.lerp(desired, 1 - Math.exp(-Math.max(0, dt) / .085));
     this.camera.lookAt(target); this.controls.target.copy(target);
   }
 
   fit() {
+    this._needsRender = true;
     if (this.cameraMode === 'follow') { this._followCamera(true); return; }
     const points = this.track?.room?.vertices || [[0, 0], [8.93, 4.987]];
     const xs = points.map(p => p[0]), ys = points.map(p => p[1]);
@@ -646,6 +678,7 @@ export class ThreeView {
   resize() {
     const width = this.container.clientWidth, height = this.container.clientHeight;
     if (!width || !height) return;
+    this._needsRender = true;
     this.renderer.setSize(width, height, false); this.camera.aspect = width / height; this.camera.updateProjectionMatrix();
   }
 
@@ -661,8 +694,9 @@ export class ThreeView {
   dispose() {
     if (this.disposed) return;
     this.disposed = true; cancelAnimationFrame(this.frame);
-    this.resizeObserver.disconnect(); this.controls.dispose();
+    this.resizeObserver.disconnect(); this.controls.removeEventListener('change', this._cameraChanged); this.controls.dispose();
     this.renderer.domElement.removeEventListener('webglcontextlost', this._contextLost);
+    this.renderer.domElement.removeEventListener('webglcontextrestored', this._contextRestored);
     disposeTree(this.scene); this.renderer.dispose(); this.renderer.domElement.remove();
   }
 }

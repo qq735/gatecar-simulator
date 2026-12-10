@@ -122,7 +122,18 @@ for(const key of calibrationKeys)$(key).oninput=()=>{document.querySelector('.ca
 $('applyCalibration').onclick=()=>{void reset();};
 $('restoreCalibration').onclick=()=>{for(const key of calibrationKeys)$(key).value=calibrationDefaults[key];void reset();};
 async function refreshTrack(){track=await api('/api/track');$('mapTitle').textContent=track.title+' · '+track.length_m.toFixed(2)+' m';scene3d?.setTrack(track);fit();}
-async function reset(){try{const settings=configuration();await exclusive(async()=>{snapshot=await api('/api/reset',settings);await refreshTrack();lastWall=performance.now();error('');update();draw();});}catch(e){error(e.message);}}
+async function reset(){
+ try{
+  const settings=configuration();
+  await exclusive(async()=>{
+   snapshot=await api('/api/reset',settings);
+   update();
+   await refreshTrack();
+   lastWall=performance.now();
+   draw();
+  });
+ }catch(e){error(e.message);}
+}
 function update(){if(!snapshot)return;
  if(pluginHostOrigin){if(typeof snapshot.workbench_running==='boolean')running=snapshot.workbench_running;syncRunButton();}
  $('stopRecording').disabled=Boolean(mutationPending)||!snapshot.recording;
@@ -175,7 +186,21 @@ const pluginUI=createPluginUI({api,mutate:exclusive,getState:()=>snapshot,loadVe
 const pluginChanges=new BroadcastChannel('gatecar-plugins');
 pluginChanges.onmessage=()=>{void exclusive(async()=>{snapshot=await api('/api/state');await refreshTrack();await pluginUI.refresh();update();draw();}).catch(e=>error(e.message));};
 $('refreshPlugins').onclick=()=>pluginUI.refresh().catch(e=>error(e.message));
-const bootReady=Promise.all([api('/api/track'),api('/api/state')]).then(([t,s])=>{track=t;snapshot=s;$('mapTitle').textContent=t.title+' · '+t.length_m.toFixed(2)+' m';try{scene3d=new ThreeView($('scene3d'));scene3d.setTrack(t);scene3d.setSnapshot(s);scene3d.setCameraMode('orbit');selectView('3d');}catch(e){$('renderNotice').hidden=false;$('renderNotice').textContent='3D未能启动，已切换2D：'+e.message;selectView('2d');}update();fit();void pluginUI.refresh().catch(e=>error(e.message));lastWall=performance.now();if(pluginHostOrigin)void pollHostedState();else requestAnimationFrame(loop)}).catch(e=>error(e.message));
+const bootReady=Promise.all([api('/api/track'),api('/api/state')]).then(([t,s])=>{
+ track=t;snapshot=s;
+ $('mapTitle').textContent=t.title+' · '+t.length_m.toFixed(2)+' m';
+ update();
+ try{
+  scene3d=new ThreeView($('scene3d'));scene3d.setTrack(t);scene3d.setSnapshot(s);
+  scene3d.setCameraMode('orbit');selectView('3d');
+ }catch(e){
+  $('renderNotice').hidden=false;$('renderNotice').textContent='3D未能启动，已切换2D：'+e.message;selectView('2d');
+ }
+ fit();
+ void pluginUI.refresh().catch(e=>error(e.message));
+ lastWall=performance.now();
+ if(pluginHostOrigin)void pollHostedState();else requestAnimationFrame(loop);
+}).catch(e=>error(e.message));
 
 function selectView(mode){viewMode=mode;$('map').hidden=mode!=='2d';$('scene3d').hidden=mode!=='3d';$('cameraView').disabled=mode!=='3d';$('view3dButton').classList.toggle('is-active',mode==='3d');$('view2dButton').classList.toggle('is-active',mode==='2d');if(scene3d&&mode==='3d'){scene3d.resize();scene3d.setCameraMode($('cameraView').value);}fit();}
 $('view3dButton').onclick=()=>selectView('3d');$('view2dButton').onclick=()=>selectView('2d');$('cameraView').onchange=()=>{if(scene3d){scene3d.setCameraMode($('cameraView').value);$('follow').checked=$('cameraView').value==='follow';}};
@@ -200,7 +225,12 @@ if(pluginHostOrigin){
  document.querySelector('.workspace-tabs').hidden=true;
  window.__gatecarHosted={
   async navigate(page,section){await bootReady;workbenchSection=section||'run';selectPanel(page==='code'?$('codeTab'):$('simulationTab'));applyWorkbenchSection();},
-  async vehicle(model){await bootReady;if(!['differential','front_steer'].includes(model)){error('此车型请通过服务面板选择引擎插件');return;}try{await exclusive(async()=>{$('driveModel').value=model;$('mode').value='demo';snapshot=await api('/api/reset',{...configuration(),drive_model:model,mode:'demo'});await refreshTrack();update();draw();});}catch(e){error(e.message);}},
+  async vehicle(model){
+   await bootReady;
+   if(!['differential','front_steer'].includes(model)){error('此车型请通过服务面板选择引擎插件');return;}
+   $('driveModel').value=model;$('mode').value='demo';
+   await reset();
+  },
   async pause(){await bootReady;await hostedRun(false);}
  };
 }

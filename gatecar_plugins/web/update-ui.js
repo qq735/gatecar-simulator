@@ -12,10 +12,10 @@ const STATUS={
 };
 const BUSY=new Set(['checking','downloading','installing']);
 
-export function createUpdatePanel({read,perform,filePath,checkOnStartup=true}) {
+export function createUpdatePanel({read,perform,filePath,heading='h2'}) {
   const element=node('section');
   element.className='app-update';
-  const version=node('h2'), status=node('p'), progress=node('progress'), actions=node('nav');
+  const version=node(heading), status=node('p'), progress=node('progress'), actions=node('nav');
   status.setAttribute('aria-label','应用更新状态');
   status.setAttribute('role','status');
   progress.setAttribute('aria-label','应用更新下载进度');
@@ -66,7 +66,8 @@ export function createUpdatePanel({read,perform,filePath,checkOnStartup=true}) {
     primary.disabled=Boolean(operation);
     cancel.hidden=!['checking','downloading'].includes(phase)||!supports('cancel');
     cancel.disabled=Boolean(operation);
-    recheck.hidden=!(primaryAction?.[0]==='download'&&['cancelled','error'].includes(phase)&&supports('check'));
+    const canRecheck=phase==='ready'||primaryAction?.[0]==='download';
+    recheck.hidden=!canRecheck||!supports('check');
     recheck.disabled=Boolean(operation);
     file.hidden=phase!=='ready'||!supports('file');
     if(!file.hidden)file.download=state.package||'';
@@ -100,7 +101,7 @@ export function createUpdatePanel({read,perform,filePath,checkOnStartup=true}) {
       state=next; problem=''; draw(); schedule();
       if(initial){
         initial=false;
-        if(checkOnStartup&&state.auto_check&&state.status==='idle'&&supports('check'))await act('check');
+        if(state.auto_check&&state.status==='idle'&&supports('check'))await act('check');
       }
     }catch(e){
       if(closed||round!==generation||e.name==='AbortError')return;
@@ -139,7 +140,7 @@ export function createUpdateUI(api) {
     read:()=>api('/api/plugin-updates'),
     perform:(name,args)=>api('/api/plugin-updates/'+name,args),
     filePath:'/api/plugin-updates/file',
-    checkOnStartup:!document.body.dataset.pluginHostOrigin
+    heading:'h3'
   });
   panel.element.classList.add('sensor-pipeline');
   return panel;

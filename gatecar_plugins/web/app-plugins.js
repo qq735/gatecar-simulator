@@ -6,7 +6,8 @@ import { createUpdateUI } from './update-ui.js';
 export function createPluginUI(options) {
   const {api,refresh,mutate=task=>task()}=options;
   const extensions=createExtensionUI({...options,getState:()=>api('/api/plugin-state')});
-  const updates=createUpdateUI(api);
+  const inWorkbench=window.parent!==window && Boolean(document.body.dataset.pluginHostOrigin);
+  const updates=inWorkbench?null:createUpdateUI(api);
   const root=document.getElementById('pluginList'),status=document.getElementById('pluginStatus');
   async function reload(){
     const [host,library,scenes,sensors,controllers]=await Promise.all([api('/api/plugins/host/v1'),api('/api/scenario-library'),api('/api/plugin-scenes'),api('/api/plugin-sensors'),api('/api/plugin-controllers')]);
@@ -41,7 +42,7 @@ export function createPluginUI(options) {
     if(scenes.notice)status.textContent+=' '+scenes.notice;
     renderSensors(root,sensors,act,api,refresh);
     renderControllers(root,controllers,act,api,refresh);
-    root.append(updates.element);await updates.refresh();
+    if(updates){root.append(updates.element);await updates.refresh();}
     await extensions.refresh();
   }
   async function act(fn){try{await mutate(async()=>{await fn();await reload();});}catch(error){status.textContent=error.message;}}
