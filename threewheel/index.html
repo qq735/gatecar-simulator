@@ -26,7 +26,7 @@
 </div>
 <div id="codePanel" role="tabpanel" aria-labelledby="codeTab" hidden>
 <div class="code-editor">
-<div class="editor-bar"><span id="editorFileName">C/C++ 工作区</span><a href="/templates/gatecar_api_v2.h" download>SDK 头文件</a><a href="/templates/gatecar_draw.h" download>绘图接口</a><a href="/workspace-api.md" target="_blank" rel="noopener">接口说明</a><button id="compileWorkspace" type="button" class="primary" disabled>编译并运行</button></div>
+<div class="editor-bar"><span id="editorFileName">C/C++ 工作区</span><button id="importWorkspaceFiles" type="button" disabled>导入文件</button><button id="importWorkspaceFolder" type="button" disabled>导入文件夹</button><button id="undoWorkspaceImport" type="button" hidden>撤销导入</button><input id="workspaceFileInput" type="file" accept=".c,.cpp,.h,.hpp" multiple hidden><input id="workspaceFolderInput" type="file" webkitdirectory multiple hidden><a href="/templates/gatecar_api_v2.h" download>SDK 头文件</a><a href="/templates/gatecar_draw.h" download>绘图接口</a><a href="/workspace-api.md" target="_blank" rel="noopener">接口说明</a><button id="compileWorkspace" type="button" class="primary" disabled>编译并运行</button></div>
 <div class="editor-layout">
 <div class="editor-files"><div id="workspaceFiles" aria-label="源码文件"></div><input id="workspaceName" type="text" aria-label="源码文件名" placeholder="文件名，如 vision.c" maxlength="140"><div class="editor-file-actions"><button id="addFile" type="button">新建</button><button id="renameFile" type="button">重命名</button><button id="deleteFile" type="button">删除</button></div></div>
 <div id="sourceEditor"></div>

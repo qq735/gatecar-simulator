@@ -23,7 +23,7 @@ header {
 a { color: var(--accent); }
 a:focus-visible { outline: 3px solid #087c92; outline-offset: 4px; }
 .brand { color: var(--ink); font-family: "Segoe UI", sans-serif; font-weight: 750; text-decoration: none; }
-main { max-width: 1040px; margin: auto; padding: 36px 20px; }
+main { max-width: 1480px; margin: auto; padding: 36px 20px; }
 h1, h2, p { margin: 0; }
 h1 { font-size: clamp(1.8rem, 4vw, 2.6rem); line-height: 1.2; }
 .intro { margin: .6rem 0 1.5rem; color: var(--muted); }
@@ -71,3 +71,11 @@ code { overflow-wrap: anywhere; }
 .plugin-market button:hover:enabled { border-color:var(--accent); }
 .plugin-market button:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
 #marketStatus:not(:empty) { margin-top:1rem; }
+
+#offers, #installedRows, #updateRows { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:16px; align-items:start; }
+#offers > article, #installedRows > article, #updateRows > article { min-width:0; margin:0; }
+.plugin-market article h3 { margin:0 0 .55rem; overflow-wrap:anywhere; }
+.plugin-market article button, .plugin-market article select { max-width:100%; margin:.25rem .2rem .25rem 0; }
+#offers > :not(article), #installedRows > :not(article), #updateRows > :not(article) { grid-column:1/-1; }
+@media (max-width: 1050px) { #offers, #installedRows, #updateRows { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+@media (max-width: 680px) { #offers, #installedRows, #updateRows { grid-template-columns:minmax(0,1fr); } }

@@ -346,7 +346,7 @@ def compile_workspace(files):
             if result.returncode:
                 raise ValueError('C/C++ 编译失败\n' + ''.join(diagnostics)[-12000:])
 
-        includes = sorted({'.', *(str(PurePosixPath(name).parent) for name in c_sources + cpp_sources)})
+        includes = sorted({'.', *(str(PurePosixPath(name).parent) for name in files)})
         output = 'gatecar.dll' if os.name == 'nt' else 'gatecar.dylib' if sys.platform == 'darwin' else 'gatecar.so'
         c_sources = [name for name in WORKSPACE_SDK if name.endswith('.c')] + c_sources
         if cpp_sources:
