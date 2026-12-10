@@ -30,9 +30,10 @@ def foreground(track,origin,direction,floor_distance,pixels):
         cx,cy=f['centre'];heading=f.get('heading_rad',0)
         if f['kind']=='gate':
             n=(-math.sin(heading),math.cos(heading));width=f['width_m'];height=f['height_m']
+            thickness=f.get('frame_thickness_m',.05)
             for side in (-1,1):
-                cuboid(cx+side*(width/2+.025)*n[0],cy+side*(width/2+.025)*n[1],heading,.05,.05,0,height+.025)
-            cuboid(cx,cy,heading,.05,width+.1,height,height+.05)
+                cuboid(cx+side*(width/2+thickness/2)*n[0],cy+side*(width/2+thickness/2)*n[1],heading,thickness,thickness,0,height+thickness)
+            cuboid(cx,cy,heading,thickness,width+2*thickness,height,height+thickness)
         elif f['kind'] in ('obstacle','brick'):
             height=f.get('height_m',.2)
             if 'radius_m' not in f:

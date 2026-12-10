@@ -436,6 +436,11 @@ export class ThreeView {
       const cone = new THREE.Mesh(new THREE.ConeGeometry(radius, height, 24), material('#2b659b', .9));
       cone.position.y = height / 2; cone.castShadow = true; group.add(cone);
       group.add(box(radius * 2, .004, radius * 2, material('#26547d'), 0, .002, 0));
+    } else if (f.kind === 'gate' && f.frame_thickness_m) {
+      // Width/height are the clear opening, shared with camera and collision.
+      const t=f.frame_thickness_m, w=f.width_m, h=f.height_m, frame=material(f.color||'#f5f5ef',.9);
+      for(const side of [-1,1])group.add(box(t,h+t,t,frame,0,(h+t)/2,side*(w/2+t/2)));
+      group.add(box(t,t,w+2*t,frame,0,h+t/2,0));
     } else if (f.kind === 'gate') {
       const width = f.width_m || .6, height = f.height_m || .5, r = .012;
       const orange = material(f.color||'#e6a24d', .45, .15);

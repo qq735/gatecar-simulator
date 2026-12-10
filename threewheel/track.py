@@ -74,7 +74,7 @@ class Track:
             centre=f.get('centre')
             if not isinstance(centre,(list,tuple)) or len(centre)!=2 or any(type(v) not in (int,float) or not math.isfinite(v) for v in centre):
                 raise ValueError('场景元素 centre 须为有限的 [x,y]')
-            for key in ('length_m','width_m','height_m','radius_m','pitch_m','strip_width_m','strip_length_m','gap_m','foot_radius_m'):
+            for key in ('length_m','width_m','height_m','radius_m','pitch_m','frame_thickness_m','strip_width_m','strip_length_m','gap_m','foot_radius_m'):
                 if key in f and (type(f[key]) not in (int,float) or not math.isfinite(f[key]) or f[key]<=0):
                     raise ValueError('场景元素 '+key+' 必须为正的有限数值')
             if 'heading_rad' in f and (type(f['heading_rad']) not in (int,float) or not math.isfinite(f['heading_rad'])):

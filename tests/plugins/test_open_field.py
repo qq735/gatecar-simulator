@@ -41,6 +41,16 @@ def test_camera_sees_elevated_white_cylinder_instead_of_a_white_road():
     assert np.count_nonzero(image>128)>np.count_nonzero(control>128)+20
     assert (image<128).any()
 
+def test_camera_gate_opening_matches_declared_clear_width_and_height():
+    from integrations.field_camera import foreground
+    from types import SimpleNamespace
+    gate=dict(kind='gate',id='g',centre=[1,0],heading_rad=0,width_m=.36,height_m=.36,frame_thickness_m=.05)
+    track=SimpleNamespace(features=[gate]);ray=np.ones(1);dark=np.full(1,26.);far=np.full(1,np.inf)
+    for y,expected in ((0,26),(.17,26),(-.17,26),(.205,240),(-.205,240)):
+        image=foreground(track,(0,y,.2),(ray,ray*0,ray*0),far,dark)
+        assert image[0]==expected
+    assert foreground(track,(0,0,.385),(ray,ray*0,ray*0),far,dark)[0]==240
+
 @pytest.mark.parametrize('model',['differential','front_steer'])
 def test_open_field_does_not_stop_for_route_distance_or_floor_boundary(model):
     sim=UnifiedSimulator(Track(ROOT/'threewheel/data/course.json'))

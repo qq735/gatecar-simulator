@@ -15,7 +15,7 @@ def compile_field(item):
         centre=np.array([o['x'],o['y']])
         anchors.extend([(centre-.35*t).tolist(),centre.tolist(),(centre+.35*t).tolist()])
         features.append(dict(kind='gate',id=uid,label=uid,centre=centre.tolist(),heading_rad=a,
-                             width_m=o['width'],height_m=o['height'],length_m=.05,color='#f5f5ef'))
+                             width_m=o['width'],height_m=o['height'],length_m=.05,frame_thickness_m=.05,color='#f5f5ef'))
         n=np.array([-t[1],t[0]])
         for sign in (-1,1):
             features.append(dict(kind='obstacle',id=f'{uid}-post-{sign}',centre=(centre+sign*(o['width']/2+.025)*n).tolist(),
