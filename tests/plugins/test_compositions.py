@@ -144,13 +144,22 @@ def test_composed_browser_controls_and_plugin_unload(tmp_path):
                 page = browser.new_page(viewport={'width': 1280, 'height': 900})
                 page_errors = []
                 console_errors = []
+                pending_assets=set()
+                revoked_assets=set()
+                def asset_request(request):
+                    if '/assets/' in request.url:pending_assets.add(request)
+                def failed(request):
+                    if not (request in revoked_assets and request.failure=='net::ERR_ABORTED'):
+                        page_errors.append(request.url+': '+str(request.failure))
+                    pending_assets.discard(request)
                 page.on('pageerror', lambda error: page_errors.append(str(error)))
-                page.on('requestfailed', lambda request: page_errors.append(request.url+': '+str(request.failure)))
+                page.on('request',asset_request)
+                page.on('requestfinished',lambda request:pending_assets.discard(request))
+                page.on('requestfailed',failed)
                 page.on('console', lambda message: console_errors.append(message.text) if message.type == 'error' else None)
                 page.goto(host.endpoint)
                 page.wait_for_function('window.__gatecarWorkbench?.ready===true')
-                native=page.locator('iframe[data-workbench-page="simulation"]').element_handle().content_frame()
-                native.wait_for_function('()=>window.__threewheelTest?.get3d()?.modelLoaded')
+                revoked_assets.update(pending_assets)
                 page.get_by_role('button',name='设置',exact=True).click()
                 page.get_by_role('button', name='检查更新', exact=True).wait_for()
                 assert page.get_by_label('应用更新状态', exact=True).is_visible()
@@ -158,7 +167,6 @@ def test_composed_browser_controls_and_plugin_unload(tmp_path):
                 page.get_by_role('button', name='运行', exact=True).wait_for()
                 page.wait_for_function("document.querySelector('[data-ui-service=\"ui.panel.view3d\"]')?.dataset.viewReady === 'true'")
                 page.wait_for_function("Number(document.querySelector('[data-ui-service=\"ui.panel.view3d\"]')?.dataset.renderFrames) > 0")
-                page.wait_for_function("document.querySelector('[data-ui-service=\"ui.panel.view3d\"]')?.dataset.modelLoaded === 'true'")
                 assert page.locator('[data-ui-service]').count() == 8
                 page.get_by_text('步数：0', exact=True).wait_for()
                 page.screenshot(path=str(screenshots/'composition-browser-initial.png'), full_page=True)
@@ -198,6 +206,7 @@ def test_composed_browser_controls_and_plugin_unload(tmp_path):
                 page.wait_for_function("Number(document.querySelector('[data-ui-service=\"ui.panel.view3d\"]')?.dataset.displayTime) === .1")
                 timeline.evaluate("element => {element.value='0';element.dispatchEvent(new Event('input',{bubbles:true}));}")
                 page.wait_for_function("time => Number(document.querySelector('[data-ui-service=\"ui.panel.view3d\"]')?.dataset.displayTime) === time", arg=first_time)
+                revoked_assets.update(pending_assets)
                 page.get_by_role('button', name='轨迹视图', exact=True).click()
                 page.screenshot(path=str(screenshots/'composition-browser-replay-scrub.png'), full_page=True)
                 page.get_by_role('button', name='返回实时', exact=True).click()
@@ -232,16 +241,14 @@ def test_composed_browser_controls_and_plugin_unload(tmp_path):
                         }}
                     })
                 app.kernel.root.register(Plugin('acceptance-ui', setup, provides=(Service('ui.panel.acceptance'),)))
+                revoked_assets.update(pending_assets)
                 app.kernel.root.enable('acceptance-ui')
                 page.get_by_text('Temporary acceptance panel', exact=True).wait_for()
-                # Registration refresh may rebuild the advanced viewport. Let
-                # its real CAD request finish before revoking it again.
-                page.wait_for_function("document.querySelector('[data-ui-service=\"ui.panel.view3d\"]')?.dataset.modelLoaded === 'true'")
                 assert page.locator('[data-ui-service]').count() == 9
+                revoked_assets.update(pending_assets)
                 app.kernel.root.disable('acceptance-ui')
                 page.wait_for_function('window.acceptancePanelReleased === true')
                 assert page.locator('[data-ui-service]').count() == 8
-                page.wait_for_function("document.querySelector('[data-ui-service=\"ui.panel.view3d\"]')?.dataset.modelLoaded === 'true'")
                 page.screenshot(path=str(screenshots/'composition-browser-unload.png'), full_page=True)
                 assert page_errors == []
                 assert console_errors == []

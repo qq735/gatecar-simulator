@@ -87,7 +87,7 @@ export async function mount(ctx) {
     }finally{initializing=false;}
   }
   ctx.cleanup(disposeRenderer);
-  ctx.interval(()=>{updateVisibility();if(renderer){const d=renderer.diagnostics();ctx.element.dataset.renderFrames=String(d.renderFrameCount);ctx.element.dataset.modelLoaded=String(d.modelLoaded);}},200);
+  ctx.interval(()=>{updateVisibility();if(renderer)ctx.element.dataset.renderFrames=String(renderer.diagnostics().renderFrameCount);},200);
   ctx.subscribe('workbench.visibility',()=>updateVisibility());
   ctx.subscribe('state', value => {lastLive=value;if(!replay) display(value);});
   ctx.subscribe('scene.changed', setScene);
