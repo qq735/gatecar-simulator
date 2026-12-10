@@ -1,5 +1,5 @@
 const SECTIONS = {
-  simulation: [['运行与视图','run'],['车辆与场地','vehicle'],['传感器与标定','calibration'],['传感器处理链','sensors'],['碰撞验证','collision']],
+  simulation: [['运行与视图','run'],['车辆与场地','vehicle'],['传感器与标定','calibration'],['传感器处理链','sensors'],['碰撞验证','collision'],['插件模块','modules']],
   code: [['多文件编辑与编译','code']],
   hardware: [['连接与遥测','hardware']],
   replay: [['运行记录与时间轴','replay'],['诊断回放','diagnostic']],

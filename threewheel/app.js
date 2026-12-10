@@ -209,11 +209,13 @@ function applyWorkbenchSection(){
  if(!pluginHostOrigin)return;
  const section=$('codePanel').hidden?workbenchSection:'code';
  const groups={run:['运行方式','车辆和速度','传感器','适用范围'],vehicle:['运行方式','车辆和速度','适用范围'],
-  calibration:['传感器','相机与电机标定'],collision:['运行方式','碰撞验证','适用范围'],
+  calibration:['传感器','相机与电机标定'],sensors:['传感器'],modules:['插件模块'],collision:['运行方式','碰撞验证','适用范围'],
   code:['运行方式','自己的控制代码']};
  for(const node of document.querySelectorAll('main>aside>section')){
   const title=node.querySelector('h2')?.textContent||'';
-  let visible=section==='sensors'?/传感器|插件/.test(title):(groups[section]||groups.run).includes(title);
+  let visible=node.dataset.workbenchSections
+   ?node.dataset.workbenchSections.split(' ').includes(section)
+   :(groups[section]||groups.run).includes(title);
   if(title==='碰撞验证'&&snapshot?.config?.drive_model==='front_steer')visible=false;
   node.hidden=!visible;
  }

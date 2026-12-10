@@ -150,10 +150,23 @@ def test_update_controls_belong_to_the_shell_or_standalone_plugin_section(tmp_pa
             page=browser.new_page()
             legacy_requests=[]
             page.on('request',lambda req:legacy_requests.append(req.url) if req.url.endswith('/api/plugin-updates') else None)
-            page.goto(app.kernel.root.get('transport.http').endpoint+'/#simulation/sensors')
+            page.goto(app.kernel.root.get('transport.http').endpoint+'/#simulation/modules')
             frame=page.frame_locator('iframe[data-workbench-page="simulation"]')
             frame.locator('#pluginList').get_by_role('button',name='恢复内置场地').wait_for()
             assert frame.get_by_label('应用更新状态').count()==0
+            assert not frame.locator('#sensorPluginList').is_visible()
+            page.get_by_role('button',name='传感器处理链',exact=True).click()
+            frame.locator('#sensorPluginList').get_by_role('button',name='应用处理链并复位').wait_for()
+            assert not frame.locator('#pluginList').is_visible()
+            endpoint=app.kernel.root.get('application.workbench').endpoint
+            page.route(endpoint+'/api/plugin-sensors/configure',lambda route:route.fulfill(
+                status=400,content_type='application/json',body='{"error":"处理链配置验证失败"}'),times=1)
+            frame.get_by_role('button',name='应用处理链并复位',exact=True).click()
+            playwright.expect(frame.locator('#sensorPluginStatus')).to_have_text('处理链配置验证失败')
+            assert frame.locator('#sensorPluginStatus').is_visible()
+            page.get_by_role('button',name='插件模块',exact=True).click()
+            frame.locator('#pluginList').get_by_role('button',name='恢复内置场地').wait_for()
+            assert not frame.locator('#sensorPluginList').is_visible()
             page.get_by_role('button',name='设置',exact=True).click()
             page.get_by_role('button',name='检查更新',exact=True).wait_for()
             assert not legacy_requests
