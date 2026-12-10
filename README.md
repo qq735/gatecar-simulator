@@ -8,6 +8,8 @@
 
 **当前版本：[v1.4.3](https://github.com/qq735/gatecar-simulator/releases/tag/v1.4.3)** · [下载 Windows EXE](https://github.com/qq735/gatecar-simulator/releases/latest/download/GateCar.exe) · [下载跨平台源码包](https://github.com/qq735/gatecar-simulator/releases/latest/download/gatecar-simulator.zip) · [版本说明](docs/RELEASE_NOTES.md)
 
+[社区插件索引](https://github.com/chenlz125/gatecar-plugin-index)已开放投稿，可通过 Pull Request 提交自己的插件。安装、上传和版本更新步骤见下方“社区插件与投稿”。
+
 ![三轮车仿真与发车回放：3D 房间赛道、相机画面和行驶轨迹](docs/threewheel-preview.png)
 
 ## 下载与启动
@@ -58,6 +60,58 @@ Windows 也可用源码启动：安装 Python 时勾选 **Add Python to PATH**�
 | 发车回放 | 相机画面、算法绘图与行驶轨迹沿同一时间轴查看 |
 
 构建步骤、数据存储位置和完整插件兼容范围见 [统一 APP 与模块接入](docs/UNIFIED_APP.md)。三轮车型说明见 [三轮版说明](threewheel/README.md)，参与修改见 [参与开发](CONTRIBUTING.md)。
+
+## 社区插件与投稿
+
+社区插件目录由维护者审核收录，插件源码保存在各作者的公开 GitHub 仓库。用户通过索引浏览插件，作者通过 Pull Request 申请收录和更新版本。[打开索引仓库](https://github.com/chenlz125/gatecar-plugin-index)
+
+### 添加索引与安装插件
+
+1. 启动 GateCar，打开“插件市场 → 索引来源”。
+2. 在“GitHub Raw 索引链接”中粘贴下面的地址，点击“添加索引”。
+
+   ```text
+   https://raw.githubusercontent.com/chenlz125/gatecar-plugin-index/main/index.json
+   ```
+
+3. 点击该来源的“浏览”，或在“发现插件”中浏览这个来源，搜索并选择插件版本，查看安装信息后确认安装。
+4. 在“插件管理”查看安装结果，代码插件可按支持情况启用、停用或卸载。场地插件安装后，打开“仿真 → 插件模块”，点击对应的“载入场地”或“载入赛道”，再回到“运行与视图”操作。
+
+目录已收录“穿针引线仿真插件”，提供三门训练场和离线地图编辑器，适用三轮差速与四轮舵机。已验证场地载入和步进，完整跑圈尚未验收，栅格地与矮丘当前保留场地元数据。[插件介绍与使用说明](https://github.com/chenlz125/gatecar-thread-the-needle)
+
+直接安装作者仓库时，打开“插件市场 → 安装插件”，在“GitHub 插件仓库链接”填写仓库首页，点击“检查安装包”并确认安装。也可选择本地 ZIP 或本机插件目录。索引地址使用 `raw.githubusercontent.com/…/index.json`，插件安装地址使用 `github.com/账号/插件仓库`。
+
+### 制作并上传自己的插件
+
+1. 按对应契约准备插件，根目录放置 `gatecar-plugin.json`，同时提供入口代码或场地数据、所需资源、README 使用说明和许可证。代码插件的 ID、版本与索引条目保持一致。
+2. 在本机通过“插件市场 → 安装插件”检查插件目录或 ZIP，实际验证安装、运行及停用后的资源清理，记录 GateCar 版本和适用车型。
+3. 在自己的 GitHub 账号下创建公开插件仓库，把插件文件上传到仓库并提交。网页可通过“Add file → Upload files”上传；命令行也可使用 Git 提交。上传的是插件目录中的文件，确保仓库归档能识别插件清单。
+4. 打开该版本的 GitHub 提交详情，复制完整的 40 位提交 SHA，供索引固定安装内容。
+
+代码插件可从本体源码目录生成脚手架，再按文档开发。下面的命令分别生成 V1 扩展和 V2 服务模板。
+
+```sh
+python tools/create_plugin.py my-plugin work/plugins
+python tools/create_plugin.py my-service work/plugins --api v2
+```
+
+接口、依赖声明、生命周期和配置接入方式见 [V1 插件开发指南](docs/PLUGIN_DEVELOPMENT.md)及 [V2 微内核与插件指南](docs/PLUGIN_KERNEL.md)。
+
+### 提交到社区目录
+
+1. 打开索引仓库并点击“Fork”，在自己的副本中编辑 `index.json`。
+2. 在 `plugins` 数组加入自己的条目，填写 ID、名称、类型、功能介绍、适用车型和版本来源。代码插件使用 `code`，地图使用 `map`，白道赛道使用 `track`。
+3. 在 `versions` 中填写版本号、公开插件仓库首页、完整提交 SHA 和兼容要求，例如 `requires_host` 为 `>=1.4.3`。
+4. 从自己的副本发起 Pull Request，目标为 `chenlz125/gatecar-plugin-index` 的 `main`，按模板说明功能、许可证、安装方法、测试结果和资源使用情况。
+5. 自动检查验证索引格式、重复 ID、版本号、仓库公开性和提交是否存在。维护者再检查插件内容及安装情况，通过后合并；用户重新浏览该来源即可看到插件。
+
+完整 JSON 示例、字段限制和投稿要求以索引仓库的说明为准。[投稿说明与条目示例](https://github.com/chenlz125/gatecar-plugin-index/blob/main/CONTRIBUTING.md) · [提交 Pull Request](https://github.com/chenlz125/gatecar-plugin-index/pulls)
+
+### 发布新版与反馈问题
+
+作者发布新版时，先上传代码并完成测试，再向索引提交 PR，在原插件的 `versions` 中新增版本和对应提交 SHA。保留旧版本记录；每个版本固定到审核过的提交。用户在“插件管理”中点击“检查插件更新”，查看可用版本并确认更新。
+
+索引的格式检查和收录问题可在索引仓库提交 Issue；插件功能问题可到对应作者的仓库反馈。本体的“设置 → 应用更新”用于更新 GateCar 程序，插件版本通过“插件管理”检查。[索引问题反馈](https://github.com/chenlz125/gatecar-plugin-index/issues)
 
 ## v1.4.0 插件化架构
 
