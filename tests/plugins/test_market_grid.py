@@ -40,7 +40,17 @@ def test_discovery_and_management_use_three_columns_and_adapt(tmp_path):
                         market.get_by_role('button',name=re.compile('^浏览 ')).first.click()
                     expect(rows).to_have_count(6)
                     expect(rows.first).to_be_visible()
-                    boxes=rows.evaluate_all('nodes=>nodes.map(n=>{const b=n.getBoundingClientRect();return {x:b.x,y:b.y,w:b.width}})')
+                    # Navigation crosses two postMessage boundaries. Read and
+                    # validate the layout in one animation frame, so a queued
+                    # section change cannot hide the rows between two reads.
+                    boxes=market.wait_for_function('''({selector,columns})=>{
+                        const boxes=[...document.querySelectorAll(selector+' article')].map(n=>{
+                            const b=n.getBoundingClientRect();return {x:b.x,y:b.y,w:b.width};
+                        });
+                        return boxes.length===6&&boxes.every(b=>b.w>0)&&
+                            boxes.filter(b=>Math.abs(b.y-boxes[0].y)<1).length===columns&&
+                            boxes[columns].y>boxes[0].y&&boxes;
+                    }''',arg=dict(selector=selector,columns=columns),timeout=5000).json_value()
                     assert sum(abs(b['y']-boxes[0]['y'])<1 for b in boxes)==columns,(width,selector,boxes)
                     assert boxes[columns]['y']>boxes[0]['y']
                     assert market.evaluate('()=>document.documentElement.scrollWidth<=innerWidth+1')
