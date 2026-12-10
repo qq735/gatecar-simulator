@@ -19,13 +19,8 @@
       else if(action==='pause')void window.__gatecarHosted.pause();
       return;
     }
-    if(message.action!=='navigate')return;
-    if(message.section==='installed')document.querySelector('#showInstalled')?.click();
-    else if(message.section==='discover')document.querySelector('#showDiscover')?.click();
-    else if(message.section==='sources'){
-      document.querySelector('#showDiscover')?.click();
-      const form=document.querySelector('#sourceForm');
-      if(form){form.closest('details').open=true;form.scrollIntoView({block:'start'});}
+    if(message.action==='navigate'&&message.page==='market'){
+      document.dispatchEvent(new CustomEvent('gatecar:market-section',{detail:message.section}));
     }
   });
 })();

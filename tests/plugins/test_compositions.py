@@ -150,6 +150,8 @@ def test_composed_browser_controls_and_plugin_unload(tmp_path):
                 page.goto(host.endpoint)
                 page.wait_for_function('window.__gatecarWorkbench?.ready===true')
                 page.get_by_role('button',name='设置',exact=True).click()
+                page.get_by_role('button', name='检查更新', exact=True).wait_for()
+                assert page.get_by_label('应用更新状态', exact=True).is_visible()
                 page.get_by_role('button',name='服务与执行链',exact=True).click()
                 page.get_by_role('button', name='运行', exact=True).wait_for()
                 page.wait_for_function("document.querySelector('[data-ui-service=\"ui.panel.view3d\"]')?.dataset.viewReady === 'true'")
@@ -213,11 +215,11 @@ def test_composed_browser_controls_and_plugin_unload(tmp_path):
                 page.get_by_text('步数：20', exact=True).wait_for()
                 assert request(host.endpoint, '/api/state')[1]['engine']['state']['speed_m_s'] > 0
                 page.screenshot(path=str(screenshots/'composition-browser-steering.png'), full_page=True)
+                page.get_by_text('高级分发设置', exact=True).click()
                 page.get_by_label('插件分发源', exact=True).fill('[{"name":"acceptance","url":"https://example.invalid/plugins"}]')
                 page.get_by_role('button', name='保存分发源', exact=True).click()
                 page.get_by_text('分发源已保存。', exact=True).wait_for()
                 assert request(host.endpoint, '/api/market')[1]['sources'][0]['name'] == 'acceptance'
-                assert page.get_by_label('应用更新状态', exact=True).text_content()
                 def setup(ctx):
                     ctx.provide('ui.panel.acceptance', {
                         'schema': 'gatecar.ui.v1', 'kind': 'panel', 'title': 'Lifecycle acceptance',

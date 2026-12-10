@@ -107,7 +107,8 @@ class Updater:
                 message=last_install.get('message') if isinstance(last_install,dict) and last_install.get('token')==self.install_token else '安装助手已退出，当前程序保持运行'
                 self.state.update(status='ready',error=message,message='安装未完成，可重试；当前程序仍在运行')
                 self.installer_process=None
-            return {**deepcopy(self.state),'auto_check':self.auto_check,'package':'GateCar.exe' if self.desktop else 'gatecar-simulator.zip',
+            return {**deepcopy(self.state),'can_download':self.offer is not None,
+                    'auto_check':self.auto_check,'package':'GateCar.exe' if self.desktop else 'gatecar-simulator.zip',
                     'can_install':bool(self.desktop and callable(self.request_exit)),'file_ready':bool(self.ready),'last_install':last_install}
 
     def settings(self,auto_check):
@@ -128,13 +129,14 @@ class Updater:
             if self.state['status']=='installing' or (self.thread and self.thread.is_alive()):
                 raise ValueError('更新操作正在进行，请等待或取消')
             self.cancelled.clear()
-            self.state.update(status=status,error='',message='',downloaded=0,total=0)
+            retry_action='download' if status=='downloading' else 'check'
+            self.state.update(status=status,error='',message='',downloaded=0,total=0,retry_action=None)
             def run():
                 try:callback()
                 except Cancelled:
-                    with self.lock:self.state.update(status='cancelled',message='更新操作已取消',error='')
+                    with self.lock:self.state.update(status='cancelled',message='更新操作已取消',error='',retry_action=retry_action)
                 except Exception as error:
-                    with self.lock:self.state.update(status='error',error=str(error) or type(error).__name__)
+                    with self.lock:self.state.update(status='error',error=str(error) or type(error).__name__,retry_action=retry_action)
             self.thread=threading.Thread(target=run,daemon=True,name='gatecar-app-update')
             self.thread.start()
             return self.status()

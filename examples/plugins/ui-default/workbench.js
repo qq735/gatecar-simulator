@@ -3,8 +3,8 @@ const SECTIONS = {
   code: [['多文件编辑与编译','code']],
   hardware: [['连接与遥测','hardware']],
   replay: [['运行记录与时间轴','replay'],['诊断回放','diagnostic']],
-  market: [['发现插件','discover'],['已安装','installed'],['索引与来源','sources']],
-  plugins: [['已安装插件','installed'],['安装与分发源','sources']],
+  market: [['发现插件','discover'],['安装插件','install'],['索引来源','sources']],
+  plugins: [['已安装插件','installed']],
   settings: [['应用更新','updates'],['服务与执行链','services']]
 };
 const MODEL_NAMES = {differential:'三轮差速',front_steer:'四轮舵机 / 电磁门'};
@@ -67,16 +67,23 @@ export async function mount(ctx) {
     for(const button of document.querySelectorAll('.primary-nav [data-route]'))button.setAttribute('aria-current',button.dataset.route===currentRoute?'page':'false');
     if(secondary){
       secondary.replaceChildren();
-      for(const [label,section] of SECTIONS[currentRoute]){
+      secondary.hidden=SECTIONS[currentRoute].length===1;
+      for(const [label,section] of secondary.hidden?[]:SECTIONS[currentRoute]){
         const button=document.createElement('button');button.type='button';button.textContent=label;button.dataset.section=section;
         button.setAttribute('aria-current',section===currentSection?'page':'false');secondary.append(button);
       }
     }
-    if(advancedTitle)advancedTitle.textContent=currentSection==='updates'?'应用更新':currentSection==='diagnostic'?'诊断回放':'服务与执行链';
+    if(advancedTitle){
+      advancedTitle.hidden=currentSection==='updates';
+      advancedTitle.textContent=currentSection==='diagnostic'?'诊断回放':'服务与执行链';
+    }
     ctx.emit('workbench.visibility',{route:currentRoute,section:currentSection});
   }
   function navigate(route='simulation',section=null,{remember=true}={}) {
     if(!Object.hasOwn(SECTIONS,route))route='simulation';
+    // Keep bookmarks from the earlier overlapping marketplace menus usable.
+    if(route==='market'&&section==='installed'){route='plugins';remember=true;}
+    if(route==='plugins'&&section==='sources'){route='market';remember=true;}
     ctx.emit('playback.stop',{});
     currentRoute=route;currentSection=SECTIONS[route].some(item=>item[1]===section)?section:SECTIONS[route][0][1];
     health.activeRoute=route;health.activePage=FRAME_PAGES[route]?.page||'settings';health.section=currentSection;renderNavigation();
@@ -84,10 +91,11 @@ export async function mount(ctx) {
     for(const record of frames.values())record.frame.hidden=true;
     if(route==='settings'||(route==='replay'&&currentSection==='diagnostic')){
       if(frames.has('simulation'))send(frames.get('simulation'),{action:'pause'});
-      message(currentSection==='updates'?'应用版本与更新':currentSection==='diagnostic'?'诊断回放 · 查看当前会话的状态帧':'高级服务面板 · 与完整工作台共用当前会话');return;
+      message(currentSection==='updates'?'':currentSection==='diagnostic'?'诊断回放 · 查看当前会话的状态帧':'高级服务面板 · 与完整工作台共用当前会话');return;
     }
     if(!endpoint){message('完整工作台服务不可用；可在设置中检查服务配置。');return;}
     const config=FRAME_PAGES[route],record=getFrame(config);record.frame.hidden=false;
+    if(config.key==='market')record.frame.title=route==='plugins'?'插件管理':'插件市场';
     if(config.key!=='simulation'&&frames.has('simulation'))send(frames.get('simulation'),{action:'pause'});
     send(record,{action:'navigate',page:config.page,...(!['run','code','hardware','replay'].includes(currentSection)?{section:currentSection}:{})});
     message(record.ready?'':'正在载入'+record.frame.title+'…');
@@ -113,7 +121,7 @@ export async function mount(ctx) {
       health.running=Boolean(data.running);
       if(data.state){renderVehicles(data.state.drive_model||data.state.config?.drive_model);health.state=data.state;ctx.emit('workbench.state',data.state);}
       if(['simulation','code'].includes(currentRoute))message(data.running?'仿真运行中':'');
-    }else if(data.type==='gatecar:navigate')navigate(data.route,data.section);
+    }else if(data.type==='gatecar:navigate'&&!record.frame.hidden)navigate(data.route,data.section);
   });
   ctx.cleanup(()=>{
     // Pause through the application command port even after this registration

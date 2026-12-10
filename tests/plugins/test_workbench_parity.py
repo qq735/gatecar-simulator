@@ -101,9 +101,20 @@ def test_default_desktop_exposes_both_vehicles_and_full_feature_navigation(tmp_p
                 assert simulation.get_by_role('button',name='编译并运行',exact=True).is_visible()
                 page.get_by_role('button',name='插件市场',exact=True).click()
                 market=page.frame_locator('iframe[data-workbench-page="market"]')
-                market.get_by_role('heading',name='插件市场',exact=True).wait_for()
+                market.get_by_label('搜索插件',exact=True).wait_for()
+                assert not market.get_by_role('navigation',name='插件市场').is_visible()
+                assert not market.get_by_role('heading',name='插件市场',exact=True).is_visible()
+                assert not market.get_by_label('本地插件包',exact=True).is_visible()
+                page.get_by_role('button',name='安装插件',exact=True).click()
+                market.get_by_label('本地插件包',exact=True).wait_for()
                 assert market.get_by_label('本地插件包',exact=True).is_visible()
                 assert market.get_by_label('GitHub 插件仓库链接',exact=True).is_visible()
+                page.get_by_role('button',name='索引来源',exact=True).click()
+                market.get_by_label('GitHub Raw 索引链接',exact=True).wait_for()
+                assert not market.get_by_label('搜索插件',exact=True).is_visible()
+                page.get_by_role('button',name='插件管理',exact=True).click()
+                market.get_by_role('button',name='检查插件更新',exact=True).wait_for()
+                assert not page.get_by_role('navigation',name='功能导航').is_visible()
                 page.get_by_role('button',name='实车调试',exact=True).click()
                 hardware=page.frame_locator('iframe[data-workbench-page="hardware"]')
                 hardware.get_by_role('button',name='查看示例数据',exact=True).wait_for()
@@ -115,6 +126,40 @@ def test_default_desktop_exposes_both_vehicles_and_full_feature_navigation(tmp_p
             except Exception:
                 browser_failure(page,app,'workbench-navigation-failure',errors)
                 raise
+            finally:
+                browser.close()
+
+
+def test_market_install_opens_management_and_standalone_keeps_its_navigation(tmp_path):
+    playwright=pytest.importorskip('playwright.sync_api')
+    with Application(configuration(tmp_path),ROOT/'examples') as app:
+        endpoint=app.kernel.root.get('transport.http').endpoint
+        workbench=app.kernel.root.get('application.workbench').endpoint
+        with playwright.sync_playwright() as runtime:
+            browser=runtime.chromium.launch(headless=True)
+            try:
+                page=browser.new_page(viewport={'width':1600,'height':900})
+                page.goto(endpoint+'/#plugins/sources')
+                market=page.frame_locator('iframe[data-workbench-page="market"]')
+                market.get_by_label('GitHub Raw 索引链接').wait_for()
+                assert page.url.endswith('#market/sources')
+                page.get_by_role('button',name='安装插件',exact=True).click()
+                market.get_by_label('本机插件目录或文件路径').fill(str(ROOT/'examples/plugins/analysis-kit'))
+                market.get_by_role('button',name='检查本机路径',exact=True).click()
+                market.get_by_role('dialog').get_by_role('button',name='安装',exact=True).click()
+                market.get_by_role('heading',name='波形回放与导出示例').wait_for()
+                assert page.url.endswith('#plugins/installed')
+                assert page.get_by_role('button',name='插件管理',exact=True).get_attribute('aria-current')=='page'
+                page.goto(endpoint+'/#market/installed')
+                market.get_by_role('button',name='检查插件更新').wait_for()
+                assert page.url.endswith('#plugins/installed')
+
+                page.goto(workbench+'/plugins/marketplace.html')
+                standalone=page.get_by_role('navigation',name='插件市场')
+                standalone.get_by_role('button',name='已安装',exact=True).click()
+                page.get_by_role('heading',name='波形回放与导出示例').wait_for()
+                standalone.get_by_role('button',name='发现插件',exact=True).click()
+                assert page.get_by_label('搜索插件').is_visible()
             finally:
                 browser.close()
 

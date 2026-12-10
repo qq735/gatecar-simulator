@@ -7,6 +7,15 @@ import time
 import uuid
 
 
+def update_status(updater):
+    if updater is None:
+        return {'status': 'disabled', 'actions': []}
+    status = dict(updater.status())
+    status['actions'] = [name for name in ('check', 'download', 'cancel', 'install', 'file', 'settings')
+                         if callable(getattr(updater, name, None))]
+    return status
+
+
 class Commands:
     def __init__(self, session, scheduler, telemetry, storage, *, scope=None, market=None, updater=None):
         self.session, self.scheduler = session, scheduler
@@ -133,12 +142,21 @@ class Commands:
         raise ValueError('Unknown market action')
 
     def _updates(self, args):
+        action = args.get('action', 'status')
+        if action == 'status':
+            return update_status(self.updater)
         if self.updater is None:
             raise RuntimeError('Update service unavailable')
-        action = args.get('action', 'status')
-        if action not in ('status','check','download','cancel','install'):
+        if action not in ('check','download','cancel','install','settings'):
             raise ValueError('Unknown update action')
-        return getattr(self.updater, action)()
+        callback = getattr(self.updater, action, None)
+        if not callable(callback):
+            raise ValueError('当前更新服务不支持此操作')
+        if action == 'settings':
+            if type(args.get('auto_check')) is not bool:
+                raise ValueError('auto_check 须为布尔值')
+            return callback(args['auto_check'])
+        return callback()
 
     def execute(self, command, arguments=None):
         args = {} if arguments is None else arguments

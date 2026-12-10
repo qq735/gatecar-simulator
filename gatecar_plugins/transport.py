@@ -2,8 +2,11 @@
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from socketserver import TCPServer
 import json
+from pathlib import Path
+from shutil import copyfileobj
 import threading
-from urllib.parse import urlsplit, parse_qs
+from urllib.parse import urlsplit, parse_qs, quote
+from .application_commands import update_status
 
 
 class RouteUnavailable(Exception):
@@ -61,7 +64,7 @@ class HTTPHost:
             ('/api/replays',lambda _:commands.replays()),
             ('/api/track',lambda _:commands.track()),
             ('/api/market',lambda _:dict(sources=commands.market.sources(),installed=commands.market.installed()) if commands.market else {'sources':[],'installed':[]}),
-            ('/api/updates',lambda _:commands.updater.status() if commands.updater else {'status':'disabled'}),
+            ('/api/updates',lambda _:update_status(commands.updater)),
             ('/api/diagnostics',lambda _:session.execution_diagnostics() if callable(getattr(session,'execution_diagnostics',None)) else {'hooks':[],'trace':[]}),
         ):
             self._revokers.append(self.routes.register('GET',path,callback))
@@ -124,6 +127,20 @@ class HTTPHost:
                             if not callable(maintenance): raise RuntimeError('Session does not support V1 maintenance')
                             value = maintenance(lambda:getattr(legacy,action)(data.get('id')) if action in ('enable','disable','reload') else getattr(legacy,action)())
                             return self.send_json(200,value)
+                    if method == 'GET' and path == '/api/updates/file':
+                        get_file = getattr(commands.updater, 'file', None)
+                        if not callable(get_file): raise RouteUnavailable('更新服务未提供文件下载')
+                        # The provider validates the ready attachment; the client cannot select a path.
+                        asset = Path(get_file()['path'])
+                        with asset.open('rb') as source:
+                            self.send_response(200)
+                            self.send_header('Content-Type', 'application/octet-stream')
+                            self.send_header('Content-Disposition', "attachment; filename*=UTF-8''"+quote(asset.name, safe=''))
+                            self.send_header('Content-Length', str(asset.stat().st_size))
+                            self.send_header('Cache-Control', 'no-store')
+                            self.end_headers()
+                            copyfileobj(source, self.wfile, 65536)
+                        return
                     if method == 'GET' and path.startswith('/api/ui/assets/') and ui is not None:
                         value,mime = ui.asset(path)
                         return self.send_bytes(200,mime,value)

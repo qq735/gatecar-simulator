@@ -2,6 +2,8 @@ const $ = id => document.getElementById(id);
 const market = '/api/plugin-market/v1';
 const assistant = '/api/plugin-assistant/v1';
 const changes=new BroadcastChannel('gatecar-plugins');
+const hostOrigin = window.parent !== window && document.body.dataset.pluginHostOrigin;
+document.documentElement.classList.toggle('market-embedded', Boolean(hostOrigin));
 let activeCatalog=null;
 let activeSource='';
 let favorites=[];
@@ -43,11 +45,23 @@ function button(label, task) {
   return element;
 }
 
-function show(installed) {
-  $('discover').hidden = installed;
-  $('installed').hidden = !installed;
-  $('showInstalled').setAttribute('aria-pressed', String(installed));
-  $('showDiscover').setAttribute('aria-pressed', String(!installed));
+function showSection(section) {
+  const panels = [...document.querySelectorAll('[data-market-section]')];
+  if (!panels.some(panel => panel.dataset.marketSection === section)) return;
+  for (const panel of panels) panel.hidden = panel.dataset.marketSection !== section;
+  for (const tab of document.querySelectorAll('[data-market-target]')) {
+    tab.setAttribute('aria-pressed', String(tab.dataset.marketTarget === section));
+  }
+  window.scrollTo(0, 0);
+  if (section === 'installed') refresh().catch(error => { $('marketStatus').textContent = error.message; });
+}
+
+function navigateTo(section) {
+  if (hostOrigin) {
+    window.parent.postMessage({type:'gatecar:navigate', route:section === 'installed' ? 'plugins' : 'market', section}, hostOrigin);
+  } else {
+    showSection(section);
+  }
 }
 
 async function confirmInstall(result) {
@@ -69,9 +83,8 @@ async function confirmInstall(result) {
   $('marketStatus').textContent='正在安装插件…';
   await request(assistant + '/confirm', {confirmation: result.confirmation});
   changes.postMessage('changed');
-  await refresh();
-  show(true);
-  $('marketStatus').textContent = '安装完成。回到仿真台可载入或启用。';
+  navigateTo('installed');
+  $('marketStatus').textContent = '插件安装完成。';
 }
 
 async function inspectAndInstall(task) {
@@ -182,14 +195,14 @@ async function refresh() {
   $('offers').replaceChildren();
   for (const source of state.sources) {
     const row = node('li', source.title + ' ');
-    row.append(button('浏览', () => browse(source.url)), button('移除来源', async () => {
+    row.append(button('浏览', async () => { await browse(source.url); navigateTo('discover'); }), button('移除来源', async () => {
       await request(market + '/remove', {url: source.url});
       await refresh();
     }));
     $('sources').append(row);
     $('offers').append(button('浏览 ' + source.title, () => browse(source.url)));
   }
-  if (!state.sources.length) $('offers').append(node('p', '暂无索引来源。可以添加索引，或直接检查 GitHub 仓库。'));
+  if (!state.sources.length) $('offers').append(node('p', '尚未添加索引。可在“索引来源”添加索引后浏览插件。'));
   const installed = new Map(state.installed.map(plugin => [plugin.id, plugin]));
   installedPlugins=installed;
   const host=await request('/api/plugins/host/v1');
@@ -248,8 +261,11 @@ async function refresh() {
   if (!$('installedRows').children.length) $('installedRows').append(node('p', '暂无已安装插件。'));
 }
 
-$('showDiscover').onclick = () => show(false);
-$('showInstalled').onclick = () => run(async () => { await refresh(); show(true); });
+document.querySelector('.plugin-market nav').addEventListener('click', event => {
+  const tab = event.target.closest('[data-market-target]');
+  if (tab) showSection(tab.dataset.marketTarget);
+});
+document.addEventListener('gatecar:market-section', event => showSection(event.detail));
 $('sourceForm').onsubmit = event => {
   event.preventDefault();
   run(async () => {
@@ -258,6 +274,7 @@ $('sourceForm').onsubmit = event => {
     $('sourceUrl').value = '';
     await refresh();
     await browse(url);
+    navigateTo('discover');
   });
 };
 $('githubForm').onsubmit = event => {

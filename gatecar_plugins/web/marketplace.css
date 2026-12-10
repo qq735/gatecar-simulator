@@ -54,3 +54,20 @@ code { overflow-wrap: anywhere; }
 
 .market-filters { display:flex; flex-wrap:wrap; align-items:center; gap:12px; margin:16px 0; }
 .market-filters input[type=search] { font:inherit; max-width:100%; padding:6px; }
+
+.market-embedded .plugin-market { max-width:none; padding:clamp(12px, 2vw, 28px); }
+.market-embedded .plugin-market > :is(h1, nav) { display:none; }
+.market-embedded .market-filters { margin-top:0; }
+.plugin-market nav { flex-wrap:wrap; }
+[data-market-section="install"]:not([hidden]) {
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(min(100%, 19rem),1fr));
+  align-items:start;
+  gap:1rem;
+}
+[data-market-section] .assistant-panel { min-width:0; max-width:none; margin:0; }
+.assistant-panel form > label:first-child, form.assistant-panel > label:first-child { margin-top:0; }
+.plugin-market button { background:white; color:var(--ink); border:1px solid #99afbe; border-radius:4px; }
+.plugin-market button:hover:enabled { border-color:var(--accent); }
+.plugin-market button:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+#marketStatus:not(:empty) { margin-top:1rem; }

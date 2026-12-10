@@ -1,24 +1,68 @@
-export async function mount(ctx) {
-  const title=document.createElement('h2');title.textContent='市场与应用更新';
-  const sources=document.createElement('textarea');sources.setAttribute('aria-label','插件分发源');sources.value='[]';
-  const path=document.createElement('input');path.setAttribute('aria-label','插件安装路径');path.placeholder='本机插件目录或 ZIP 路径';path.style.width='min(100%,600px)';
-  const market=document.createElement('pre');market.setAttribute('aria-label','插件市场状态');
-  const update=document.createElement('pre');update.setAttribute('aria-label','应用更新状态');
-  const output=document.createElement('output');output.setAttribute('aria-live','polite');
-  let updating=false;
-  async function refreshUpdates(){if(updating)return;updating=true;try{update.textContent=JSON.stringify(await ctx.get('/api/updates'),null,2);}catch(error){if(error.name!=='AbortError')output.textContent=error.message;}finally{updating=false;}}
-  async function refresh(){const [inventory,status]=await Promise.all([ctx.get('/api/market'),ctx.get('/api/updates')]);sources.value=JSON.stringify(inventory.sources||[],null,2);market.textContent=JSON.stringify(inventory.installed||inventory,null,2);update.textContent=JSON.stringify(status,null,2);}
+import {createUpdatePanel} from './update-ui.js';
+
+function distributionSettings(ctx) {
+  const settings=document.createElement('details');
+  const summary=document.createElement('summary');summary.textContent='高级分发设置';
+  const sources=document.createElement('textarea');sources.disabled=true;
+  const label=document.createElement('label');label.append('插件分发源',sources);
+  const path=document.createElement('input');path.setAttribute('aria-label','插件安装路径');
+  path.placeholder='本机插件目录或 ZIP 路径';path.style.width='min(100%,600px)';
   const navigation=document.createElement('nav');
-  function action(text,fn){const button=document.createElement('button');button.type='button';button.textContent=text;ctx.listen(button,'click',async()=>{button.disabled=true;output.textContent='';try{await fn();}catch(e){if(e.name!=='AbortError')output.textContent=e.message;}finally{button.disabled=false;}});navigation.append(button);}
-  action('保存分发源',async()=>{await ctx.command('market',{action:'sources',sources:JSON.parse(sources.value)});await refresh();output.textContent='分发源已保存。';});
-  action('安装本机插件',async()=>{if(!path.value.trim())throw Error('请填写插件路径');await ctx.command('market',{action:'install',path:path.value.trim()});await refresh();output.textContent='已安装；将插件加入配置后重新启动以启用。';});
-  action('检查应用更新',async()=>{await ctx.command('updates',{action:'check'});await refresh();});
-  action('下载已检查更新',async()=>{await ctx.command('updates',{action:'download'});await refresh();});
-  action('退出并安装更新',async()=>{await ctx.command('updates',{action:'install'});await refresh();});
-  action('取消更新任务',async()=>{await ctx.command('updates',{action:'cancel'});await refresh();});
-  action('刷新市场与更新',refresh);
-  const sourceLabel=document.createElement('p');sourceLabel.textContent='分发源配置 JSON';
-  ctx.element.append(title,sourceLabel,sources,path,navigation,output,market,update);
-  await refresh();
-  ctx.interval(refreshUpdates,1000);
+  const inventory=document.createElement('pre');inventory.setAttribute('aria-label','插件市场状态');
+  const output=document.createElement('output');output.setAttribute('aria-live','polite');
+  let loaded=false;
+  async function refresh() {
+    const result=await ctx.get('/api/market');
+    sources.value=JSON.stringify(result.sources||[],null,2);
+    sources.disabled=false;
+    inventory.textContent=JSON.stringify(result.installed||[],null,2);
+    loaded=true;
+  }
+  function action(text,callback) {
+    const button=document.createElement('button');button.type='button';button.textContent=text;
+    ctx.listen(button,'click',async()=>{
+      button.disabled=true;output.textContent='';
+      try{await callback();}catch(e){if(e.name!=='AbortError')output.textContent=e.message;}
+      finally{button.disabled=false;}
+    });
+    navigation.append(button);
+  }
+  action('保存分发源',async()=>{
+    await ctx.command('market',{action:'sources',sources:JSON.parse(sources.value)});
+    await refresh();output.textContent='分发源已保存。';
+  });
+  action('安装本机插件',async()=>{
+    if(!path.value.trim())throw Error('请填写插件路径');
+    await ctx.command('market',{action:'install',path:path.value.trim()});
+    await refresh();output.textContent='已安装；将插件加入配置后重新启动以启用。';
+  });
+  action('刷新已安装插件',refresh);
+  ctx.listen(settings,'toggle',async()=>{
+    if(settings.open&&!loaded){
+      try{await refresh();}catch(e){if(e.name!=='AbortError')output.textContent=e.message;}
+    }
+  });
+  settings.append(summary,label,path,navigation,output,inventory);
+  return settings;
+}
+
+export async function mount(ctx) {
+  const panel=createUpdatePanel({
+    read:()=>ctx.get('/api/updates'),
+    perform:(action,args)=>ctx.command('updates',{action,...args}),
+    filePath:'/api/updates/file'
+  });
+  const settings=distributionSettings(ctx);
+  function select(section) {
+    settings.hidden=section==='updates';
+    panel.element.hidden=section==='services'||section==='diagnostic';
+  }
+  select(document.body.dataset.workbenchView);
+  ctx.element.append(panel.element,settings);
+  ctx.cleanup(panel.close);
+  ctx.subscribe('workbench.visibility',({section})=>{
+    select(section);
+    if(section==='updates')void panel.refresh();
+  });
+  await panel.refresh();
 }

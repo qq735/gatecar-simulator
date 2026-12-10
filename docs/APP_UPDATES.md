@@ -1,7 +1,7 @@
 # 应用更新与升级
 
 应用版本集中在 `gatecar_version.py`。应用更新与插件市场更新分开显示。
-仿真台“插件模块 → 应用更新”可检查正式版本、阅读说明和下载。默认手动检查，可开启“启动时检查正式更新”。
+在“设置 → 应用更新”可查看当前版本、检查新版本、阅读更新说明并下载。默认手动检查，使用内置更新服务时可勾选“启动时检查更新”。
 服务端只查询固定仓库 `qq735/gatecar-simulator` 的 GitHub Releases，不把 main 提交或预发布推给普通用户。
 使用 [GitHub Releases API](https://docs.github.com/en/rest/releases/releases#get-the-latest-release) 提供的版本及附件信息。
 

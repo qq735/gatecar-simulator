@@ -84,6 +84,85 @@ def finish(updater):
     return updater.status()
 
 
+@pytest.mark.parametrize('desktop',[False,True],ids=['source-download','desktop-confirmation'])
+def test_workbench_updates_show_the_current_action(remote,tmp_path,desktop):
+    from gatecar_plugins.assembly import Application
+    playwright=pytest.importorskip('playwright.sync_api')
+    expect=playwright.expect
+
+    server,client=remote
+    config=json.loads((ROOT/'examples/browser.json').read_text(encoding='utf-8'))
+    for name,folder in [('updates.github','updates'),('distribution.local','plugins'),('legacy.host','plugins'),
+                        ('storage.file','data'),('storage.replays','replays')]:
+        config.setdefault('parameters',{}).setdefault(name,{})['root']=str(tmp_path/folder)
+    if desktop:
+        for asset in server.release['assets']:
+            for field in ('name','browser_download_url'):
+                asset[field]=asset[field].replace('gatecar-simulator.zip','GateCar.exe').replace('gatecar-simulator.sha256','GateCar.exe.sha256')
+        server.payload=b'MZ'+server.payload[2:]
+        server.checksum=(hashlib.sha256(server.payload).hexdigest()+'  GateCar.exe\n').encode()
+        server.release['assets'][1]['size']=len(server.checksum)
+    with Application(config,ROOT/'examples') as app, playwright.sync_playwright() as runtime:
+        updater=app.kernel.root.get('application.updates')
+        updater.client=client
+        updater.desktop=desktop
+        updater.request_exit=(lambda:None) if desktop else None
+        browser=runtime.chromium.launch()
+        try:
+            page=browser.new_page(accept_downloads=True)
+            errors=[];page.on('pageerror',lambda error:errors.append(str(error)))
+            page.goto(app.kernel.root.get('transport.http').endpoint+'/#settings/updates')
+            check=page.get_by_role('button',name='检查更新',exact=True)
+            expect(check).to_be_visible()
+            expect(page.get_by_label('插件分发源',exact=True)).to_be_hidden()
+            save=page.get_by_role('link',name='保存更新包')
+            expect(save).to_be_hidden()
+            if not desktop:
+                release=server.release
+                server.release=dict(release,tag_name='v0.0.1',html_url=f'https://github.com/{REPOSITORY}/releases/tag/v0.0.1')
+                check.click()
+                expect(page.get_by_label('应用更新状态')).to_have_text('已是最新版本')
+                server.release['prerelease']=True
+                check.click()
+                expect(page.get_by_label('应用更新状态')).to_have_text('更新失败')
+                expect(check).to_be_visible()
+                expect(page.get_by_role('button',name='重试下载')).to_be_hidden()
+                server.release=release
+            check.click()
+            download=page.get_by_role('button',name='下载更新',exact=True)
+            expect(download).to_be_visible()
+            expect(check).to_be_hidden()
+            if desktop:
+                download.click()
+            else:
+                checksum=server.checksum
+                server.checksum=b'wrong checksum'
+                download.click()
+                retry=page.get_by_role('button',name='重试下载')
+                expect(retry).to_be_visible()
+                expect(page.get_by_role('button',name='重新检查')).to_be_visible()
+                server.checksum=checksum
+                retry.click()
+            expect(save).to_be_visible(timeout=15000)
+            install=page.get_by_role('button',name='退出并安装更新',exact=True)
+            if desktop:
+                requests=[]
+                page.on('request',lambda req:requests.append(req.post_data_json) if req.url.endswith('/api/commands/updates') else None)
+                page.on('dialog',lambda dialog:dialog.dismiss())
+                install.click()
+                expect(install).to_be_enabled()
+                assert not any(payload.get('action')=='install' for payload in requests)
+                assert updater.status()['status']=='ready'
+            else:
+                expect(install).to_be_hidden()
+                with page.expect_download() as saved:save.click()
+                assert saved.value.suggested_filename=='gatecar-simulator.zip'
+                assert saved.value.path().read_bytes()==server.payload
+            assert not errors
+        finally:
+            browser.close()
+
+
 def test_release_check_download_checksum_and_settings_roundtrip(remote,tmp_path):
     server,client=remote
     with_update=Updater(tmp_path,client=client,current='1.3.0',desktop=False)

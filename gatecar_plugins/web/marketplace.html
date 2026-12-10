@@ -12,19 +12,31 @@
 <main class="plugin-market">
   <h1>插件市场</h1>
   <nav aria-label="插件市场">
-    <button type="button" id="showDiscover" aria-pressed="true">发现</button>
-    <button type="button" id="showInstalled" aria-pressed="false">已安装</button>
+    <button type="button" id="showDiscover" data-market-target="discover" aria-pressed="true">发现插件</button>
+    <button type="button" data-market-target="install" aria-pressed="false">安装插件</button>
+    <button type="button" data-market-target="sources" aria-pressed="false">索引来源</button>
+    <button type="button" id="showInstalled" data-market-target="installed" aria-pressed="false">已安装</button>
   </nav>
-  <section id="discover">
-    <details class="assistant-panel">
-      <summary>管理索引来源</summary>
+  <section id="discover" data-market-section="discover" aria-label="发现插件">
+    <div class="market-filters">
+      <label>搜索插件<input id="searchPlugins" type="search" placeholder="名称、作者或功能"></label>
+      <label>分类<select id="pluginCategory"><option value="">全部分类</option></select></label>
+      <label>适用车型<select id="pluginEngine"><option value="">全部车型</option><option value="differential">三轮差速</option><option value="front_steer">舵机转向</option></select></label>
+      <label><input id="favoritesOnly" type="checkbox">只看收藏</label>
+    </div>
+    <div id="offers"></div>
+  </section>
+  <section data-market-section="sources" aria-label="索引来源" hidden>
+    <div class="assistant-panel">
       <form id="sourceForm">
         <label for="sourceUrl">GitHub Raw 索引链接</label>
         <input id="sourceUrl" type="url" required>
         <button>添加索引</button>
       </form>
       <ul id="sources"></ul>
-    </details>
+    </div>
+  </section>
+  <section data-market-section="install" aria-label="安装插件" hidden>
     <form id="githubForm" class="assistant-panel">
       <label for="githubUrl">GitHub 插件仓库链接</label>
       <input id="githubUrl" type="url" required>
@@ -41,16 +53,9 @@
       <p>目录中使用原有插件清单即可。安装时复制已检查的内容，不会修改源目录。</p>
       <button>检查本机路径</button>
     </form>
-    <div class="market-filters">
-      <label>搜索插件<input id="searchPlugins" type="search" placeholder="名称、作者或功能"></label>
-      <label>分类<select id="pluginCategory"><option value="">全部分类</option></select></label>
-      <label>适用车型<select id="pluginEngine"><option value="">全部车型</option><option value="differential">三轮差速</option><option value="front_steer">舵机转向</option></select></label>
-      <label><input id="favoritesOnly" type="checkbox">只看收藏</label>
-    </div>
-    <div id="offers"></div>
   </section>
-  <section id="installed" hidden>
-    <button type="button" id="checkUpdates">检查更新</button>
+  <section id="installed" data-market-section="installed" aria-label="已安装插件" hidden>
+    <button type="button" id="checkUpdates">检查插件更新</button>
     <div id="updateRows"></div><div id="installedRows"></div>
     <details><summary>插件日志与错误</summary><pre id="pluginLogs"></pre></details>
   </section>

@@ -12,6 +12,8 @@ def text_asset(path):
 
 def panel_assets(name):
     assets = {name+'.js': text_asset(ROOT/(name+'.js'))}
+    if name == 'distribution':
+        assets['update-ui.js'] = text_asset(APP_ROOT/'gatecar_plugins/web/update-ui.js')
     if name == 'view':
         native = APP_ROOT/'threewheel'
         source = (native/'view3d.js').read_text(encoding='utf-8').replace("from 'three'", "from './vendor/three.module.js'")
@@ -40,7 +42,7 @@ def setup(ctx):
         ('ui.panel.replay', 'replay', 'panel', '运行回放', 3),
         ('ui.editor.controller', 'editor', 'editor', '控制器编辑器', 4),
         ('ui.panel.modules', 'modules', 'panel', '插件模块', 5),
-        ('ui.menu.distribution', 'distribution', 'menu', '市场与应用更新', 6),
+        ('ui.menu.distribution', 'distribution', 'menu', '应用更新与分发设置', 6),
     ]
     for service, name, kind, title, order in contributions:
         ctx.provide(service, {

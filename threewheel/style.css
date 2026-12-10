@@ -13,3 +13,16 @@ article{min-height:0}.workspace-tabs{display:flex;gap:7px;flex-shrink:0}.workspa
 
 .workspace-tabs .hardware-link{align-self:center;margin-left:auto;padding:8px 10px;text-decoration:none;font-size:12px;border:1px solid #b9c9d2;border-radius:6px;background:#fff;white-space:nowrap}
 .sensor-pipeline{overflow-wrap:anywhere}.sensor-pipeline fieldset{min-width:0;margin:10px 0;padding:10px;border:1px solid #c4d0d8}.sensor-pipeline legend{max-width:100%;font-size:12px}.sensor-pipeline button{margin:4px 4px 0 0;font-size:12px;padding:7px 8px}.sensor-pipeline p{font-size:12px}
+
+/* The workbench shell already reserves room for its navigation. */
+@media (min-width: 901px) {
+  body[data-plugin-host-origin] main {
+    height: 100dvh;
+    min-height: 0;
+    grid-template-rows: minmax(0, 1fr);
+  }
+  body[data-plugin-host-origin] article { overflow: auto }
+  body[data-plugin-host-origin] .viewport { min-height: min(16rem, 50vh) }
+}
+body[data-plugin-host-origin] .toolbar,
+body[data-plugin-host-origin] .legend { flex-wrap: wrap }
