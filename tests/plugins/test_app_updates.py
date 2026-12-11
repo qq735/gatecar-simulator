@@ -367,18 +367,19 @@ def test_onefile_relaunch_has_its_own_runtime(tmp_path, onefile_updater, rollbac
                    check=True, timeout=35, creationflags=subprocess.CREATE_NO_WINDOW)
 
     result_path = cache / 'last-install.json'
-    old_runtime = Path((data / 'old-runtime.txt').read_text())
+    old_runtime = Path((data / 'old-runtime.txt').read_text(encoding='utf-8'))
     started = data / ('rollback-runtime.txt' if rollback else 'new-runtime.txt')
     deadline = time.monotonic() + 30
     while time.monotonic() < deadline:
-        if started.is_file() and result_path.is_file() and not old_runtime.exists():
+        if (started.is_file() and started.stat().st_size and result_path.is_file()
+                and not (tmp_path / '.GateCar-update.lock').exists() and not old_runtime.exists()):
             break
         time.sleep(.1)
     assert result_path.is_file(), 'installer did not finish'
     result = json.loads(result_path.read_text(encoding='utf-8-sig'))
     assert result['status'] == ('rolled-back' if rollback else 'installed'), result
     assert not old_runtime.exists(), 'installer kept the old temporary runtime open'
-    new_runtime = Path((data / 'new-runtime.txt').read_text())
+    new_runtime = Path((data / 'new-runtime.txt').read_text(encoding='utf-8'))
     assert new_runtime != old_runtime
     if rollback:
-        assert Path(started.read_text()) not in {old_runtime, new_runtime}
+        assert Path(started.read_text(encoding='utf-8')) not in {old_runtime, new_runtime}
