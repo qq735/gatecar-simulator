@@ -336,3 +336,49 @@ def test_prepare_cleanup_only_removes_its_own_lock_and_stage(tmp_path):
     Updater._discard_preparation(process,target,token)
     assert not lock.exists() and not stage.exists()
     assert target.read_bytes()==b'original' and backup.read_bytes()==b'backup'
+
+
+@pytest.fixture(scope='module')
+def onefile_updater(tmp_path_factory):
+    pytest.importorskip('PyInstaller')
+    bundle = tmp_path_factory.mktemp('frozen-updater')
+    subprocess.run([
+        sys.executable, '-m', 'PyInstaller', '--onefile', '--console', '--hide-console', 'hide-early',
+        '--log-level', 'WARN', '--name', 'GateCar', '--distpath', str(bundle),
+        '--workpath', str(bundle / 'build'), '--specpath', str(bundle), '--paths', str(ROOT),
+        '--add-data', str(ROOT / 'gatecar_updates/install.ps1') + ';gatecar_updates',
+        str(ROOT / 'tests/plugins/fixtures/frozen_update_probe.py'),
+    ], cwd=bundle, check=True, timeout=180)
+    return bundle / 'GateCar.exe'
+
+
+@pytest.mark.skipif(os.name != 'nt', reason='Windows one-file installer')
+@pytest.mark.parametrize('rollback', [False, True], ids=['install', 'restore'])
+def test_onefile_relaunch_has_its_own_runtime(tmp_path, onefile_updater, rollback):
+    data = tmp_path / 'application data'
+    cache = data / 'app-updates'
+    cache.mkdir(parents=True)
+    target = tmp_path / 'GateCar.exe'
+    shutil.copy2(onefile_updater, target)
+    shutil.copy2(onefile_updater, data / 'package.exe')
+    if rollback:
+        (data / 'simulate-unhealthy').touch()
+    subprocess.run([str(target), '--data-dir', str(data), '--prepare-test-update'], cwd=tmp_path,
+                   check=True, timeout=35, creationflags=subprocess.CREATE_NO_WINDOW)
+
+    result_path = cache / 'last-install.json'
+    old_runtime = Path((data / 'old-runtime.txt').read_text())
+    started = data / ('rollback-runtime.txt' if rollback else 'new-runtime.txt')
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline:
+        if started.is_file() and result_path.is_file() and not old_runtime.exists():
+            break
+        time.sleep(.1)
+    assert result_path.is_file(), 'installer did not finish'
+    result = json.loads(result_path.read_text(encoding='utf-8-sig'))
+    assert result['status'] == ('rolled-back' if rollback else 'installed'), result
+    assert not old_runtime.exists(), 'installer kept the old temporary runtime open'
+    new_runtime = Path((data / 'new-runtime.txt').read_text())
+    assert new_runtime != old_runtime
+    if rollback:
+        assert Path(started.read_text()) not in {old_runtime, new_runtime}
