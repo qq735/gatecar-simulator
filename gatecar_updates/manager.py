@@ -274,7 +274,14 @@ class Updater:
                  '-ExpectedCurrentHash',digest(target),'-ParentPid',str(os.getpid()),'-Version',ready['version'],
                  '-DataDir',str(self.application_data_root),'-PreparedPath',str(prepared),'-HealthPath',str(health),'-ResultPath',str(result),'-InstallToken',token]
         startup=subprocess.STARTUPINFO();startup.dwFlags|=subprocess.STARTF_USESHOWWINDOW
-        process=subprocess.Popen(command,startupinfo=startup,creationflags=subprocess.CREATE_NO_WINDOW|subprocess.CREATE_NEW_PROCESS_GROUP)
+        # The helper outlives the old one-file process and starts the replacement
+        # (or backup) at the very same EXE path. Give that restart a new runtime.
+        # PowerShell has loaded install.ps1 by the time it signals 'prepared'.
+        process=subprocess.Popen(
+            command, startupinfo=startup,
+            creationflags=subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP,
+            cwd=target.parent, env={**os.environ, 'PYINSTALLER_RESET_ENVIRONMENT': '1'},
+        )
         with self.lock:self.installer_process=process;self.install_token=token;self.install_target=target
         deadline=time.monotonic()+10
         while time.monotonic()<deadline:

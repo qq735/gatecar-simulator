@@ -6,7 +6,7 @@
 
 **配置装配入口**：车型引擎、运行会话、调度、存储、HTTP、桌面、分发、更新及 V2 界面贡献均可选择提供者。`python start.py` 启动浏览器组合，`python desktop.py` 启动桌面组合；默认界面提供两种车型、完整代码工作区、实车调试、发车回放和独立插件市场。无界面运行用 `python start.py --config examples/headless-differential.json`。配置、替换边界和验收见 [应用装配](docs/APP_ASSEMBLY.md)，旧版功能保留清单见 [功能验收](docs/FEATURE_PARITY.md)。
 
-**当前版本：[v1.4.4](https://github.com/qq735/gatecar-simulator/releases/tag/v1.4.4)** · [下载 Windows EXE](https://github.com/qq735/gatecar-simulator/releases/latest/download/GateCar.exe) · [下载跨平台源码包](https://github.com/qq735/gatecar-simulator/releases/latest/download/gatecar-simulator.zip) · [版本说明](docs/RELEASE_NOTES.md)
+**当前版本：[v1.4.5](https://github.com/qq735/gatecar-simulator/releases/tag/v1.4.5)** · [下载 Windows EXE](https://github.com/qq735/gatecar-simulator/releases/latest/download/GateCar.exe) · [下载跨平台源码包](https://github.com/qq735/gatecar-simulator/releases/latest/download/gatecar-simulator.zip) · [版本说明](docs/RELEASE_NOTES.md)
 
 开放场地插件使用新的 [开放场地与电磁门任务契约](docs/OPEN_FIELDS.md)。工作台请求失联后会解锁操作，停止原因有明确提示。
 
