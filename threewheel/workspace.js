@@ -39,17 +39,21 @@ export function createWorkspace(loadTemplate, run, {colorExample = false} = {}) 
   const copyLog = get('copyCompileLog');
   const copyStatus = get('copyCompileStatus');
   const fileButtons = ['addFile', 'renameFile', 'deleteFile'].map(get);
+  const importButtons = ['importWorkspaceFiles','importWorkspaceFolder','undoWorkspaceImport'].map(get);
+  const allFileButtons = [...fileButtons,...importButtons];
   const files = new Map();
   const states = new Map();
-  let active, editor, saveTimer, opening, compiling = false;
+  let active, editor, saveTimer, opening, compiling = false, importing = false, beforeImport;
   let logText = '';
 
   function save() {
     clearTimeout(saveTimer);
     try {
       localStorage.setItem(draftKey, JSON.stringify({active, files: [...files]}));
+      return true;
     } catch {
       status.textContent = '此浏览器无法保存草稿。当前页面可以继续编辑和运行。';
+      return false;
     }
   }
 
@@ -84,7 +88,7 @@ export function createWorkspace(loadTemplate, run, {colorExample = false} = {}) 
       button.textContent = path;
       button.title = path;
       button.setAttribute('aria-pressed', String(path === active));
-      button.disabled = compiling;
+      button.disabled = compiling || importing;
       button.addEventListener('click', () => { select(path); save(); });
       list.append(button);
     }
@@ -92,8 +96,7 @@ export function createWorkspace(loadTemplate, run, {colorExample = false} = {}) 
 
   function sourceName() {
     const path = name.value.trim();
-    const valid = /^(?:[A-Za-z0-9_][A-Za-z0-9_.-]*\/)*[A-Za-z0-9_][A-Za-z0-9_.-]*\.(?:c|cpp|h|hpp)$/;
-    if (!valid.test(path) || /(?:^|\/)(?:abi(?:_v2)?\.c|gatecar_api(?:_v2)?\.h|gatecar_draw\.[ch])$/i.test(path)) {
+    if (!validSourcePath(path)) {
       status.textContent = '输入 .c、.cpp、.h 或 .hpp 文件名，可使用英文目录。SDK 文件名由仿真器保留。';
       return null;
     }
@@ -133,6 +136,85 @@ export function createWorkspace(loadTemplate, run, {colorExample = false} = {}) 
     select(files.keys().next().value);
     save();
   }
+
+  const validPath=/^(?:[A-Za-z0-9_][A-Za-z0-9_.-]*\/)*[A-Za-z0-9_][A-Za-z0-9_.-]*\.(?:c|cpp|h|hpp)$/;
+  const sdkName=/(?:^|\/)(?:abi(?:_v2)?\.c|gatecar_api(?:_v2)?\.h|gatecar_draw\.[ch])$/i;
+  function validSourcePath(path){return path.length<=140&&validPath.test(path)&&!sdkName.test(path)&&!path.split('/').some(part=>part.endsWith('.')||/^(?:con|prn|aux|nul|com[0-9]|lpt[0-9])(?:\..*)?$/i.test(part));}
+  function checkFiles(candidate) {
+    if(!candidate.size || candidate.size>100)throw Error('工作区最多导入 100 个源码和头文件。');
+    const occupied=[];let total=0,sources=0;
+    for(const [path,text] of candidate){
+      if(!validSourcePath(path))throw Error('文件名不受支持：'+path+'。请使用英文目录和 .c/.cpp/.h/.hpp 文件。');
+      const key=path.toLowerCase();
+      if(occupied.some(p=>p===key||p.startsWith(key+'/')||key.startsWith(p+'/')))throw Error('文件路径重复或冲突：'+path);
+      occupied.push(key);total+=new TextEncoder().encode(text).length;
+      if(/\.(?:c|cpp)$/.test(path))sources++;
+    }
+    if(total>2_000_000)throw Error('源码总量超过 2 MB，请选择需要调试的源码目录。');
+    if(sources>30)throw Error('工作区最多编译 30 个 .c/.cpp 文件，请移除生成目录或无关程序。');
+    return sources;
+  }
+
+  function replaceFiles(next,preferred) {
+    active=null;states.clear();files.clear();
+    for(const [path,text] of next)files.set(path,text);
+    select(files.has(preferred)?preferred:files.keys().next().value);
+  }
+
+  async function readSource(file) {
+    const bytes=new Uint8Array(await file.arrayBuffer());let decoder,converted=false;
+    if(bytes[0]===255&&bytes[1]===254){decoder=new TextDecoder('utf-16le',{fatal:true});converted=true;}
+    else if(bytes[0]===254&&bytes[1]===255){decoder=new TextDecoder('utf-16be',{fatal:true});converted=true;}
+    let text;
+    if(decoder)text=decoder.decode(bytes);
+    else try{text=new TextDecoder('utf-8',{fatal:true}).decode(bytes);}
+    catch{ text=new TextDecoder('gb18030',{fatal:true}).decode(bytes);converted=true; }
+    if(text.includes('\0'))throw Error('文件不是可编辑的文本源码：'+file.name);
+    return {text:text.replace(/^\uFEFF/,''),converted};
+  }
+
+  async function importSelected(input,folder) {
+    const selected=[...input.files];if(!selected.length||compiling||importing)return;
+    importing=true;compile.disabled=true;allFileButtons.forEach(b=>b.disabled=true);renderFiles();
+    status.textContent='正在读取本机源码…';
+    try{
+      const incoming=new Map();let skipped=0,converted=0,total=0;
+      for(const file of selected){
+        const path=folder?file.webkitRelativePath.split('/').slice(1).join('/'):file.name;
+        if(!/\.(?:c|cpp|h|hpp)$/.test(path)||sdkName.test(path)||path.split('/').some(p=>['.git','build','dist','.venv','__pycache__'].includes(p))){skipped++;continue;}
+        total+=file.size;
+        if(total>4_000_000||incoming.size>=100)throw Error('所选源码过多，请选择需要调试的源码目录（最多 100 个文件、转码后 2 MB）。');
+        if(incoming.has(path))throw Error('所选文件中有重名文件：'+path+'。请改用导入文件夹保留目录。');
+        const source=await readSource(file);incoming.set(path,source.text);converted+=Number(source.converted);
+      }
+      if(!incoming.size)throw Error('没有可导入的 .c/.cpp/.h/.hpp 文件。SDK 与生成目录会自动跳过。');
+      const next=folder?new Map():new Map(files);
+      for(const [path,text] of incoming){
+        const old=[...next.keys()].find(p=>p.toLowerCase()===path.toLowerCase());
+        if(old)next.delete(old);
+        next.set(path,text);
+      }
+      checkFiles(incoming);const sources=checkFiles(next);
+      beforeImport={files:new Map(files),active};
+      const preferred=[...incoming.keys()].find(p=>/(?:^|\/)controller\.(?:c|cpp)$/.test(p))||[...incoming.keys()].find(p=>/\.(?:c|cpp)$/.test(p))||incoming.keys().next().value;
+      replaceFiles(next,preferred);const saved=save();get('undoWorkspaceImport').hidden=false;
+      status.textContent=`已导入 ${incoming.size} 个文件${folder?'，保留目录结构并替换工作区':'，已合并到工作区'}。可撤销导入，电脑原文件不会改动。`+(skipped?` 跳过 ${skipped} 个非源码、SDK 或生成文件。`:'')+(converted?` ${converted} 个文件已转为 UTF-8。`:'')+(!sources?' 当前只有头文件，请再导入 .c/.cpp 源文件后编译。':'')+(!saved?' 当前草稿无法保存到浏览器，请保持页面打开。':'');
+      showDiagnostics('');
+    }catch(error){status.textContent='导入未完成：'+error.message;}
+    finally{
+      input.value='';importing=false;compile.disabled=false;allFileButtons.forEach(b=>b.disabled=false);renderFiles();
+    }
+  }
+
+  get('importWorkspaceFiles').addEventListener('click',()=>get('workspaceFileInput').click());
+  get('importWorkspaceFolder').addEventListener('click',()=>get('workspaceFolderInput').click());
+  get('workspaceFileInput').addEventListener('change',event=>{void importSelected(event.target,false);});
+  get('workspaceFolderInput').addEventListener('change',event=>{void importSelected(event.target,true);});
+  get('undoWorkspaceImport').addEventListener('click',()=>{
+    if(!beforeImport||compiling||importing)return;
+    replaceFiles(beforeImport.files,beforeImport.active);beforeImport=null;save();
+    get('undoWorkspaceImport').hidden=true;status.textContent='已恢复导入前的工作区。';showDiagnostics('');
+  });
 
   function showDiagnostics(message) {
     logText = message || '';
@@ -182,10 +264,10 @@ export function createWorkspace(loadTemplate, run, {colorExample = false} = {}) 
   });
 
   async function build() {
-    if (!editor || compiling) return;
+    if (!editor || compiling || importing) return;
     compiling = true;
     compile.disabled = true;
-    fileButtons.forEach(button => { button.disabled = true; });
+    allFileButtons.forEach(button => { button.disabled = true; });
     renderFiles();
     status.textContent = '正在编译 C/C++…';
     showDiagnostics('');
@@ -203,7 +285,7 @@ export function createWorkspace(loadTemplate, run, {colorExample = false} = {}) 
     } finally {
       compiling = false;
       compile.disabled = false;
-      fileButtons.forEach(button => { button.disabled = false; });
+      allFileButtons.forEach(button => { button.disabled = false; });
       renderFiles();
     }
   }
@@ -225,7 +307,7 @@ export function createWorkspace(loadTemplate, run, {colorExample = false} = {}) 
       const preferred = draft?.active ?? (colorExample ? 'vision.c' : 'controller.c');
       select(files.has(preferred) ? preferred : files.keys().next().value);
       compile.disabled = false;
-      fileButtons.forEach(button => { button.disabled = false; });
+      allFileButtons.forEach(button => { button.disabled = false; });
       status.textContent = colorExample ? '彩色示例使用独立草稿。' : '草稿保存在当前浏览器。';
       if (migrated) {
         status.textContent = '已更新旧版 vision.c 的绘图接口，可以编译并运行。';

@@ -27,6 +27,8 @@ class Track:
     def _load_data(self,data):
         self.data=data
         d=self.data
+        if d.get('environment','track') not in ('track','open_field'):
+            raise ValueError('未知场地环境类型')
         if d.get('units','m') not in ('m','metre','meter'):
             raise ValueError('仿真地图必须使用米单位；不能把毫米坐标直接导入。')
         self.width=float(d.get('road_width_m',d.get('road_width',.45)))
@@ -72,13 +74,17 @@ class Track:
             centre=f.get('centre')
             if not isinstance(centre,(list,tuple)) or len(centre)!=2 or any(type(v) not in (int,float) or not math.isfinite(v) for v in centre):
                 raise ValueError('场景元素 centre 须为有限的 [x,y]')
-            for key in ('length_m','width_m','height_m','radius_m','strip_width_m','strip_length_m','gap_m','foot_radius_m'):
+            for key in ('length_m','width_m','height_m','radius_m','pitch_m','frame_thickness_m','strip_width_m','strip_length_m','gap_m','foot_radius_m'):
                 if key in f and (type(f[key]) not in (int,float) or not math.isfinite(f[key]) or f[key]<=0):
                     raise ValueError('场景元素 '+key+' 必须为正的有限数值')
             if 'heading_rad' in f and (type(f['heading_rad']) not in (int,float) or not math.isfinite(f['heading_rad'])):
                 raise ValueError('场景元素 heading_rad 必须为有限角度')
             if f['kind']=='gate' and ('width_m' not in f or not isinstance(f.get('id'),str)):
                 raise ValueError('门元素需要 id 和 width_m')
+            if f['kind']=='grid' and not {'length_m','width_m','pitch_m'}<=f.keys():
+                raise ValueError('网格需要 length_m、width_m 和 pitch_m')
+            if f['kind']=='bump' and not {'radius_m','height_m'}<=f.keys():
+                raise ValueError('矮丘需要 radius_m 和 height_m')
             if f['kind']=='zebra' and (type(f.get('count',5)) is not int or not 1<=f.get('count',5)<=256):
                 raise ValueError('斑马线 count 须为 1–256 的整数')
         polygons=d.get('road',{}).get('polygons',[])
@@ -118,6 +124,9 @@ class Track:
     def locate(self,xy,previous):
         # Local route window disambiguates self-intersections without handing this
         # scene-truth progress to an uploaded controller.
+        if not self.closed:
+            _,index=self.tree.query(xy)
+            return float(self.s[index]),int(index)
         base=previous%self.length;lap=math.floor(previous/self.length)
         forward=(self.s-base+self.length/2)%self.length-self.length/2
         ids=np.flatnonzero((forward>=-.30)&(forward<=.65))
@@ -125,7 +134,7 @@ class Track:
         j=int(np.argmin(np.linalg.norm(self.points[ids]-xy,axis=1)));idx=int(ids[j])
         return previous+float(forward[idx]),idx
 
-    def camera(self,x,y,yaw,noise_std,rng,*,size=(80,60),height_m=.20,pitch_deg=30.,hfov_deg=70.):
+    def camera(self,x,y,yaw,noise_std,rng,*,size=(80,60),height_m=.20,pitch_deg=30.,hfov_deg=70.,forward_offset_m=.06):
         # Flat-ground pinhole projection: optical configuration is adjustable
         # in code and intentionally not advertised as a calibrated real camera.
         w,h=size;f=w/(2*math.tan(math.radians(hfov_deg)/2));pitch=math.radians(pitch_deg);height=height_m
@@ -134,10 +143,14 @@ class Track:
         if (w,h)!=(80,60):v*=w*60/(h*80)
         dx=math.cos(pitch)-v*math.sin(pitch);dy=-u;dz=-math.sin(pitch)-v*math.cos(pitch)
         scale=np.where(dz<-.015,-height/dz,np.nan)
-        lx=dx*scale+.06;ly=dy*scale
+        lx=dx*scale+forward_offset_m;ly=dy*scale
         cs,sn=math.cos(yaw),math.sin(yaw)
         wx=x+lx*cs-ly*sn;wy=y+lx*sn+ly*cs
         pixels=self.surface(wx,wy)
+        if self.data.get('environment')=='open_field':
+            from integrations.field_camera import foreground
+            pixels=foreground(self,(x+forward_offset_m*cs,y+forward_offset_m*sn,height),
+                (dx*cs-dy*sn,dx*sn+dy*cs,dz),scale,pixels)
         if noise_std:pixels+=rng.normal(0,noise_std,pixels.shape)
         pixels=np.clip(pixels,0,255).astype(np.uint8)
         r=40*h//60;ids=np.flatnonzero(pixels[r]>128)
@@ -151,6 +164,15 @@ class Track:
         good=np.isfinite(wx)&np.isfinite(wy)
         road=np.zeros(wx.shape,dtype=bool);road[good]=contains_xy(self.road,wx[good],wy[good])
         pixels=np.where(road,238.,26.)
+        if self.data.get('environment')=='open_field':pixels=np.full(wx.shape,26.)
+        for feature in self.features:
+            if feature['kind']!='grid':continue
+            cx,cy=feature['centre'];a=feature.get('heading_rad',0)
+            u=(wx-cx)*math.cos(a)+(wy-cy)*math.sin(a);v=-(wx-cx)*math.sin(a)+(wy-cy)*math.cos(a)
+            pitch=feature.get('pitch_m',.008)
+            inside=(abs(u)<=feature['length_m']/2)&(abs(v)<=feature['width_m']/2)
+            mesh=(np.remainder(u+feature['length_m']/2,pitch)<pitch*.2)|(np.remainder(v+feature['width_m']/2,pitch)<pitch*.2)
+            pixels=np.where(inside&mesh,165.,pixels)
         for feature in self.features:
             if feature.get('kind')!='zebra':continue
             cx,cy=feature['centre'];heading=float(feature.get('heading_rad',0))
@@ -172,7 +194,8 @@ class Track:
                 mask=px*px+py*py < float(feature['radius_m'])**2
             else:
                 mask=(abs(u)<float(feature.get('length_m',.24))/2)&(abs(v)<float(feature.get('width_m',.115))/2)
-            pixels=np.where(mask,80.,pixels)
+            value=240. if self.data.get('environment')=='open_field' else 80.
+            pixels=np.where(mask,value,pixels)
         return pixels
 
     def payload(self):
@@ -180,7 +203,7 @@ class Track:
                     road_width_m=self.width,road=dict(polygons=self.road_polygons),route=dict(points=self.points.tolist(),closed=self.closed),
                     features=self.features,start=self.start,length_m=self.length,
                     launch=self.data.get('launch',{}),mission=self.data.get('mission',{}),
-                    background_color=self.data.get('background_color','#374373'),road_color=self.data.get('road_color','#FFFFFF'),
+                    background_color=self.data.get('background_color','#374373'),road_color=self.data.get('road_color','#FFFFFF'),environment=self.data.get('environment','track'),
                     colour=self.data.get('colour',{}),source_map=self.path.name,
                     source_map_sha256=self.source_map_sha256,
                     scope='route只用于理想演示；road.polygons是相机与定制白道共用几何。')

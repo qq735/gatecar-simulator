@@ -18,7 +18,7 @@ from urllib.parse import urlsplit
 from .runtime import PluginRuntime
 from .scenario_plugins import PluginLibrary,TRACK_FORMAT,FORMATS
 from .plugin_market import MarketSettings
-from .transport import _LoopbackHTTPServer
+from .transport import _LoopbackHTTPServer,write_chunks
 
 
 class SessionVehicle:
@@ -302,7 +302,7 @@ class Workbench:
                     self.send_header('Content-Disposition','attachment; filename="'+filename+'"')
                 self.send_header('Content-Length',str(len(body)));self.send_header('Cache-Control','no-store');self.end_headers()
                 view=memoryview(body)
-                for offset in range(0,len(view),65536):self.wfile.write(view[offset:offset+65536])
+                write_chunks(self,(view[offset:offset+65536] for offset in range(0,len(view),65536)))
             def do_GET(self):
                 if not self.allowed():return
                 path=urlsplit(self.path).path

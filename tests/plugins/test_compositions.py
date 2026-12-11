@@ -11,6 +11,7 @@ import pytest
 from gatecar_kernel import Plugin, Service
 from gatecar_plugins.assembly import Application, load
 from gatecar_plugins.transport import RouteUnavailable
+from browser_errors import capture_browser_errors
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -142,13 +143,10 @@ def test_composed_browser_controls_and_plugin_unload(tmp_path):
             browser = runtime.chromium.launch(headless=True)
             try:
                 page = browser.new_page(viewport={'width': 1280, 'height': 900})
-                page_errors = []
-                console_errors = []
-                page.on('pageerror', lambda error: page_errors.append(str(error)))
-                page.on('requestfailed', lambda request: page_errors.append(request.url+': '+str(request.failure)))
-                page.on('console', lambda message: console_errors.append(message.text) if message.type == 'error' else None)
+                page_errors,revoking_viewport=capture_browser_errors(page)
                 page.goto(host.endpoint)
                 page.wait_for_function('window.__gatecarWorkbench?.ready===true')
+                revoking_viewport()
                 page.get_by_role('button',name='设置',exact=True).click()
                 page.get_by_role('button', name='检查更新', exact=True).wait_for()
                 assert page.get_by_label('应用更新状态', exact=True).is_visible()
@@ -195,6 +193,7 @@ def test_composed_browser_controls_and_plugin_unload(tmp_path):
                 page.wait_for_function("Number(document.querySelector('[data-ui-service=\"ui.panel.view3d\"]')?.dataset.displayTime) === .1")
                 timeline.evaluate("element => {element.value='0';element.dispatchEvent(new Event('input',{bubbles:true}));}")
                 page.wait_for_function("time => Number(document.querySelector('[data-ui-service=\"ui.panel.view3d\"]')?.dataset.displayTime) === time", arg=first_time)
+                revoking_viewport()
                 page.get_by_role('button', name='轨迹视图', exact=True).click()
                 page.screenshot(path=str(screenshots/'composition-browser-replay-scrub.png'), full_page=True)
                 page.get_by_role('button', name='返回实时', exact=True).click()
@@ -229,14 +228,15 @@ def test_composed_browser_controls_and_plugin_unload(tmp_path):
                         }}
                     })
                 app.kernel.root.register(Plugin('acceptance-ui', setup, provides=(Service('ui.panel.acceptance'),)))
+                revoking_viewport()
                 app.kernel.root.enable('acceptance-ui')
                 page.get_by_text('Temporary acceptance panel', exact=True).wait_for()
                 assert page.locator('[data-ui-service]').count() == 9
+                revoking_viewport()
                 app.kernel.root.disable('acceptance-ui')
                 page.wait_for_function('window.acceptancePanelReleased === true')
                 assert page.locator('[data-ui-service]').count() == 8
                 page.screenshot(path=str(screenshots/'composition-browser-unload.png'), full_page=True)
                 assert page_errors == []
-                assert console_errors == []
             finally:
                 browser.close()

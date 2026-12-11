@@ -194,6 +194,7 @@ class NativeEngine:
 
     def finish_extensions(self):
         sim = self.sim
+        sim.advance_task()
         if sim.runtime and sim.runtime.has_filter('motion'):
             motion = dict(x=sim.x,y=sim.y,yaw=sim.yaw,vl=sim.vl,vr=sim.vr)
             if sim._apply('motion',motion) != motion:
@@ -269,7 +270,7 @@ class NativeEngine:
 class DifferentialEngine(NativeEngine):
     model = 'differential'
     capabilities = {'engine': model, 'actuators': ['left_speed_m_s','right_speed_m_s','fan'],
-                    'sensors': ['camera','gyro','encoder'], 'collision': True, 'scene_map': True,
+                    'sensors': ['camera','gyro','encoder'], 'collision': True, 'scene_map': True, 'open_field': True,
                     'track':True, 'map':True, 'course':True, 'route':True,
                     'camera':True, 'gyro':True, 'encoder':True, 'camera_sizes':[[80,60],[188,120]]}
 
@@ -295,7 +296,7 @@ class DifferentialEngine(NativeEngine):
 class SteeringEngine(NativeEngine):
     model = 'front_steer'
     capabilities = {'engine': model, 'actuators': ['speed_m_s','steer_deg','fan'],
-                    'sensors': ['camera','gyro','encoder','magnetic'], 'collision': True, 'scene_map': True,
+                    'sensors': ['camera','gyro','encoder','magnetic'], 'collision': True, 'scene_map': True, 'open_field': True,
                     'track':True, 'map':True, 'course':True, 'route':True,
                     'camera':True, 'gyro':True, 'encoder':True, 'magnetic':True, 'camera_sizes':[[80,60],[188,120]]}
 

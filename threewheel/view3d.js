@@ -382,6 +382,9 @@ export class ThreeView {
       const road = sheet(p.exterior, p.holes || [], .004, white); road.position.y = .001; this.world.add(road);
     }
     this.ramps = [];
+    this.bumps = [];
+    this._diagnostics.featureKinds=(track.features||[]).filter(f=>!f.collision_only).map(f=>f.kind);
+    this._diagnostics.environment=track.environment;
     for (const f of track.features || []) this._feature(f);
     this.routeGroup = new THREE.Group(); this.world.add(this.routeGroup);
     const positions = track.route.points.map(p => v3(...p, .010));
@@ -424,23 +427,38 @@ export class ThreeView {
     } else if (f.kind === 'brick' || f.kind === 'obstacle') {
       if (!f.collision_only) {
         if (f.radius_m) {
-          const mesh=cylinder(f.radius_m,f.height_m||.2,material('#ac563f',.9));
+          const mesh=cylinder(f.radius_m,f.height_m||.2,material(f.color||'#ac563f',.9));
           mesh.position.y=(f.height_m||.2)/2;group.add(mesh);
-        } else group.add(box(f.length_m || .24, f.height_m || .053, f.width_m || .115, material('#ac563f', .9), 0, (f.height_m || .053) / 2, 0));
+        } else group.add(box(f.length_m || .24, f.height_m || .053, f.width_m || .115, material(f.color||'#ac563f', .9), 0, (f.height_m || .053) / 2, 0));
       }
     } else if (f.kind === 'cone') {
       const height = f.height_m || .12, radius = f.base_radius_m || .025;
       const cone = new THREE.Mesh(new THREE.ConeGeometry(radius, height, 24), material('#2b659b', .9));
       cone.position.y = height / 2; cone.castShadow = true; group.add(cone);
       group.add(box(radius * 2, .004, radius * 2, material('#26547d'), 0, .002, 0));
+    } else if (f.kind === 'gate' && f.frame_thickness_m) {
+      // Width/height are the clear opening, shared with camera and collision.
+      const t=f.frame_thickness_m, w=f.width_m, h=f.height_m, frame=material(f.color||'#f5f5ef',.9);
+      for(const side of [-1,1])group.add(box(t,h+t,t,frame,0,(h+t)/2,side*(w/2+t/2)));
+      group.add(box(t,t,w+2*t,frame,0,h+t/2,0));
     } else if (f.kind === 'gate') {
       const width = f.width_m || .6, height = f.height_m || .5, r = .012;
-      const orange = material('#e6a24d', .45, .15);
+      const orange = material(f.color||'#e6a24d', .45, .15);
       for (const side of [-1, 1]) {
         const post = cylinder(r, height, orange); post.position.set(0, height / 2, side * width / 2); group.add(post);
         const foot = cylinder(f.foot_radius_m || .025, .008, steel); foot.position.set(0, .004, side * width / 2); group.add(foot);
       }
       const top = cylinder(r, width + 2 * r, orange); top.rotation.x = Math.PI / 2; top.position.y = height; group.add(top);
+    } else if (f.kind === 'grid') {
+      const length=f.length_m, width=f.width_m, pitch=f.pitch_m||.008;
+      const gridMaterial=material(f.color||'#a8adb0',.95);
+      // Bounded even for imported large mats; rendering detail is not a grip model.
+      for(let x=-length/2;x<=length/2;x+=Math.max(pitch,length/150))group.add(box(pitch*.18,.003,width,gridMaterial,x,.0015,0));
+      for(let z=-width/2;z<=width/2;z+=Math.max(pitch,width/150))group.add(box(length,.003,pitch*.18,gridMaterial,0,.0015,z));
+    } else if (f.kind === 'bump') {
+      this.bumps.push(f);
+      const mesh=new THREE.Mesh(new THREE.SphereGeometry(1,48,16,0,Math.PI*2,0,Math.PI/2),material(f.color||'#132b4a',.95));
+      mesh.scale.set(f.radius_m,f.height_m,f.radius_m);mesh.castShadow=true;mesh.receiveShadow=true;group.add(mesh);
     } else if (f.kind === 'zebra') {
       const count = f.count || 5, bar = f.strip_width_m || .025, gap = f.gap_m || .025, length = f.strip_length_m || .1;
       for (let i = 0; i < count; i++) group.add(box(bar, .0006, length, material('#101419', .95), (i - (count - 1) / 2) * (bar + gap), .0008, 0));
@@ -469,7 +487,7 @@ export class ThreeView {
     const latest = this.poseSamples.at(-1);
     const samePose = latest && Math.abs(latest.x - sample.x) < 1e-10 && Math.abs(latest.y - sample.y) < 1e-10 && Math.abs(latest.yaw - sample.yaw) < 1e-10;
     const reset = !latest || profileChanged || sample.t < latest.t - 1e-8 || (sample.t <= latest.t + 1e-8 && !samePose);
-    const terminal = ['collision', 'stopped', 'completed', 'timeout'].includes(snapshot.status);
+    const terminal = ['collision', 'stopped', 'completed', 'timeout', 'off_track'].includes(snapshot.status);
     if (reset || terminal) {
       if (reset || !samePose || this.renderTimeS !== sample.t || previous?.status !== snapshot.status) this._needsRender = true;
       this.poseSamples = [sample]; this.renderTimeS = sample.t;
@@ -590,7 +608,8 @@ export class ThreeView {
       collisionPart: collision.part ?? null });
   }
 
-  _heightAt(x, y) { return Math.max(0, ...(this.ramps || []).map(f => rampHeight(f, x, y))); }
+  _heightAt(x, y) { return Math.max(0, ...(this.ramps || []).map(f => rampHeight(f, x, y)),
+    ...(this.bumps||[]).map(f=>f.height_m*Math.sqrt(Math.max(0,1-((x-f.centre[0])**2+(y-f.centre[1])**2)/f.radius_m**2)))); }
 
   _syncDisplayModel() {
     const L = this.snapshot?.config?.wheelbase_m || .137;

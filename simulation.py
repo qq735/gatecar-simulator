@@ -104,6 +104,9 @@ class Simulation:
         gx=self.x+p[:,:,0]*cs-p[:,:,1]*sn;gy=self.y+p[:,:,0]*sn+p[:,:,1]*cs
         visible=self.course.is_road(np.stack([gx,gy],axis=2),c['road_width'],c['gap_length'])
         mask=np.where(visible,240,24).astype(np.uint8)
+        if getattr(self.course,'open_field',False):
+            mask,_,_=self.course.track.camera(self.x,self.y,self.yaw,0,self.rng,
+                height_m=c['camera_h'],pitch_deg=c['camera_pitch_deg'],hfov_deg=c['camera_hfov_deg'],forward_offset_m=.145)
         # Estimate visual pursuit from the row of the synthetic mask nearest lookahead.
         distances=self.camera_ground[:,40,0];idx=int(np.nanargmin(np.abs(distances-c['vision_lookahead'])))
         good=np.where(mask[idx]>128)[0]
@@ -120,8 +123,8 @@ class Simulation:
         readings=[];fields=[]
         for side in [1,-1]:
             lateral=side*c['coil_spacing']/2;p=np.array([self.x+cs*forward-sn*lateral,self.y+sn*forward+cs*lateral,c['coil_height']])
-            if not self.fields:b=np.zeros(3)
-            elif c['field_mode']=='all':b=sum((f.sample(p) for f in self.fields),start=np.zeros(3))
+            if not self.fields or (getattr(self,'gate_task',None) is not None and self.gate_task.active is None):b=np.zeros(3)
+            elif c['field_mode']=='all' and getattr(self,'gate_task',None) is None:b=sum((f.sample(p) for f in self.fields),start=np.zeros(3))
             else:b=self.fields[self.active_gate_index].sample(p)
             if c['field_off_s']>=0 and self.time>=c['field_off_s']:b=b*0
             fields.append(b)
@@ -139,6 +142,12 @@ class Simulation:
         return self.last_adc
     def update_active_gate(self):
         if not self.gates:return
+        task=getattr(self,'gate_task',None)
+        if task is not None:
+            task.before_sample(self.time)
+            self.active_gate_index=task.active if task.active is not None else 0
+            self.field=self.fields[self.active_gate_index]
+            return
         if self.cfg['course']=='room':
             # Route progress is scene truth used for scheduling excitation only.
             diffs=np.array([g['progress']-self.progress%self.course.length for g in self.gates])
@@ -213,11 +222,11 @@ class Simulation:
         self.max_speed_seen=max(self.max_speed_seen,v)
         if self.cfg['course']=='gate_only' and gate_u>c['gap_length']/2+.8 and self.passed_gate:
             self.status='passed';self.events.append(dict(t=round(self.time,3),event='完成穿门与出口段',fault=''))
-        if self.cfg['course']!='gate_only' and self.progress-self.start_progress>=self.course.length*int(c['laps']):
+        if self.cfg['course']!='gate_only' and (not getattr(self.course,'open_field',False) or c['controller']=='route_demo') and self.progress-self.start_progress>=self.course.length*int(c['laps']):
             self.status='passed';self.events.append(dict(t=round(self.time,3),event='完成闭环整圈',fault=''))
         if self.local_end_progress is not None and self.progress>=self.local_end_progress:
             self.status='passed';self.events.append(dict(t=round(self.time,3),event='完成单门出口测试段',fault=''))
-        if self.road_distance>1.:self.status='off_track'
+        if not getattr(self.course,'open_field',False) and self.road_distance>1.:self.status='off_track'
         if self.time>=180:self.status='timeout'
         row=self.telemetry();self.history.append(row)
         if self.tick%4==0:self.trace.append([self.x,self.y])
@@ -284,7 +293,9 @@ class Simulation:
         if not i['line_valid'] and self.reference_gate:self.reference_gate=2
         if self.reference_gate==2 and i['line_valid'] and self.x>c['gate_x']:self.reference_gate=4
         error=i['visual_error'] if i['line_valid'] else 30*e
-        if c['controller']=='manual':speed=c['manual_speed'];angle=c['manual_steer_deg']
+        if c['controller']=='manual':
+            speed=c['manual_speed'];angle=c['manual_steer_deg']
+            fault=6 if i['kill'] else 0
         elif c['controller']=='route_demo':
             # Explicit ideal route navigation for inspecting the complete course.
             # It uses course truth, and is never labelled as testing the C controller.

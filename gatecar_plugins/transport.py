@@ -3,14 +3,34 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from socketserver import TCPServer
 import json
 from pathlib import Path
-from shutil import copyfileobj
 import threading
 from urllib.parse import urlsplit, parse_qs, quote
 from .application_commands import update_status
 
+RESPONSE_STALL_TIMEOUT_S=15
+
 
 class RouteUnavailable(Exception):
     pass
+
+
+def write_chunks(handler,chunks):
+    """Separate a progressing response's deadline from idle request headers.
+
+    CAD assets exceed 15 MB. A renderer busy decoding another model may pause
+    consumption longer than the 3 s header limit without disconnecting.
+    """
+    previous=handler.connection.gettimeout()
+    handler.connection.settimeout(RESPONSE_STALL_TIMEOUT_S)
+    try:
+        for chunk in chunks:handler.wfile.write(chunk)
+    except OSError:
+        # Headers were already sent. Appending a JSON error would corrupt this
+        # response; close it so the client can detect the incomplete transfer.
+        handler.close_connection=True
+    finally:
+        try:handler.connection.settimeout(previous)
+        except OSError:pass  # Lifecycle shutdown may already have closed it.
 
 
 class _LoopbackHTTPServer(ThreadingHTTPServer):
@@ -139,7 +159,7 @@ class HTTPHost:
                             self.send_header('Content-Length', str(asset.stat().st_size))
                             self.send_header('Cache-Control', 'no-store')
                             self.end_headers()
-                            copyfileobj(source, self.wfile, 65536)
+                            write_chunks(self,iter(lambda:source.read(65536),b''))
                         return
                     if method == 'GET' and path.startswith('/api/ui/assets/') and ui is not None:
                         value,mime = ui.asset(path)
@@ -166,8 +186,7 @@ class HTTPHost:
                 # entire GLB download. Each progressing chunk gets its own
                 # socket deadline; shutdown still interrupts the connection.
                 view = memoryview(value)
-                for offset in range(0,len(view),65536):
-                    self.wfile.write(view[offset:offset+65536])
+                write_chunks(self,(view[offset:offset+65536] for offset in range(0,len(view),65536)))
         self.server = _LoopbackHTTPServer(('127.0.0.1',port), Handler)
         self.server.daemon_threads = True
         self.thread = threading.Thread(target=self.server.serve_forever, name='gatecar-http')

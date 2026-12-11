@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 
 import pytest
+from browser_errors import capture_browser_errors
 
 from gatecar_plugins.assembly import Application
 
@@ -100,13 +101,11 @@ def test_composed_layout_and_canvas_labels(name, width, height, tmp_path):
             try:
                 context=browser.new_context(viewport={'width':width,'height':height},extra_http_headers={'Cache-Control':'no-cache'})
                 page=context.new_page()
-                errors=[]
-                page.on('pageerror',lambda error:errors.append(str(error)))
-                page.on('requestfailed',lambda request:errors.append(request.url+': '+str(request.failure)))
-                page.on('console',lambda message:errors.append(message.text) if message.type=='error' else None)
+                errors,revoking_viewport=capture_browser_errors(page)
                 page.add_init_script(CANVAS_PROBE)
                 page.goto(host.endpoint)
                 page.wait_for_function('window.__gatecarWorkbench?.ready===true')
+                revoking_viewport()
                 page.get_by_role('button',name='设置',exact=True).click()
                 page.get_by_role('button',name='服务与执行链',exact=True).click()
                 page.wait_for_function("document.querySelector('[data-ui-service=\"ui.panel.view3d\"]')?.dataset.viewReady==='true'")

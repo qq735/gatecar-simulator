@@ -231,8 +231,10 @@ def manifest(data):
         if set(data) - {'kind', 'editor_html'} != {'schema', 'id', 'name', 'map'}:
             raise ValueError('地图插件只接受 schema、id、name 和 map 四个字段')
         layout = data['map']
-        if not isinstance(layout, dict) or set(layout) != {'version','name','width','height','objects','gate_order'}:
+        if not isinstance(layout, dict) or set(layout)-{'environment'} != {'version','name','width','height','objects','gate_order'}:
             raise ValueError('地图包含不支持的字段')
+        if 'environment' in layout and layout['environment']!='open_field':
+            raise ValueError('地图 environment 只支持 open_field，白道地图请省略此字段')
         objects = layout['objects']
         if not isinstance(objects, list):
             raise ValueError('地图元素应为数组')
