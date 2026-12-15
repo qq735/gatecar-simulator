@@ -42,7 +42,14 @@ function exclusive(action){
   busy=true;
   try{return await action();}finally{busy=false;}
  });
- mutationQueue=task.finally(()=>{mutationPending--;if(!mutationPending){lockControls(false);syncRunButton();}});
+ mutationQueue=task.finally(()=>{
+  mutationPending--;
+  if(!mutationPending){
+   lockControls(false);syncRunButton();
+   // A run can start just after an idle poll. Do not wait for its 200 ms timer.
+   if(pluginHostOrigin&&running&&hostedPollMs<200)scheduleHostedPoll(hostedPollMs);
+  }
+ });
  mutationQueue.catch(()=>{});
  return task;
 }
@@ -188,16 +195,33 @@ $('run').onclick=()=>{if(!snapshot||mutationPending)return;if(pluginHostOrigin){
 $('controllerFile').onchange=async()=>{const input=$('controllerFile'),f=input.files[0];if(!f)return;try{await exclusive(async()=>{const bytes=new Uint8Array(await f.arrayBuffer());let binary='';for(const b of bytes)binary+=String.fromCharCode(b);snapshot=await api('/api/import',{filename:f.name,base64:btoa(binary)});$('mode').value='user_code';update();draw();});}catch(e){error(e.message);}finally{input.value='';}};
 canvas.onpointerdown=e=>{drag={x:e.clientX,y:e.clientY,offset:[...offset]};canvas.setPointerCapture(e.pointerId);$('follow').checked=false};canvas.onpointermove=e=>{if(drag){const r=canvas.getBoundingClientRect(),sx=canvas.width/r.width,sy=canvas.height/r.height;offset=[drag.offset[0]+(e.clientX-drag.x)*sx,drag.offset[1]+(e.clientY-drag.y)*sy];draw()}};canvas.onpointerup=()=>drag=null;canvas.onwheel=e=>{e.preventDefault();const r=canvas.getBoundingClientRect(),px=(e.clientX-r.left)*canvas.width/r.width,py=(e.clientY-r.top)*canvas.height/r.height;const factor=Math.exp(-e.deltaY*.001);offset=[px+(offset[0]-px)*factor,py+(offset[1]-py)*factor];scale*=factor;draw()};
 new ResizeObserver(()=>{const r=canvas.parentElement.getBoundingClientRect();if(!r.width||!r.height)return;const d=Math.min(devicePixelRatio,2);canvas.width=Math.round(r.width*d);canvas.height=Math.round(r.height*d);fit()}).observe(canvas.parentElement);
+const hostedPollMs=Number(document.body.dataset.runningPollMs)||200;
 let hostedPollTimer,hostedClosed=false;
+function scheduleHostedPoll(delay){
+ clearTimeout(hostedPollTimer);
+ if(!hostedClosed)hostedPollTimer=setTimeout(pollHostedState,delay);
+}
 async function pollHostedState(){
  if(hostedClosed)return;
+ const started=performance.now();
+ let nextDelay=200;
  try{
   if(!busy&&!mutationPending){busy=true;networkRequests++;
-   try{const value=await api('/api/state');if(!hostedClosed&&!mutationPending){snapshot=value;running=Boolean(value.workbench_running);update();draw();if(value.workbench_error)error(value.workbench_error);}}
+   try{
+    const value=await api('/api/state');
+    if(!hostedClosed&&!mutationPending){
+     snapshot=value;running=Boolean(value.workbench_running);update();draw();
+     if(value.workbench_error)error(value.workbench_error);
+     // Keep one request in flight. Include transport and draw time in the
+     // active interval, without queuing catch-up polls on a slow machine.
+     if(running&&hostedPollMs<200&&!document.hidden&&!$('simulationPanel').hidden)
+      nextDelay=Math.max(4,hostedPollMs-(performance.now()-started));
+    }
+   }
    finally{busy=false;}
   }
  }catch(e){error(e.message);}
- finally{if(!hostedClosed)hostedPollTimer=setTimeout(pollHostedState,200);}
+ finally{scheduleHostedPoll(nextDelay);}
 }
 function loop(now){
  const wallDt=Math.min(.15,Math.max(0,(now-lastWall)/1000));lastWall=now;
@@ -219,7 +243,7 @@ const bootReady=Promise.all([api('/api/track'),api('/api/state')]).then(([t,s])=
  $('mapTitle').textContent=t.title+' · '+t.length_m.toFixed(2)+' m';
  update();
  try{
-  scene3d=new ThreeView($('scene3d'));scene3d.setTrack(t);scene3d.setSnapshot(s);
+  scene3d=new ThreeView($('scene3d'),{bufferByArrival:hostedPollMs<200});scene3d.setTrack(t);scene3d.setSnapshot(s);
   scene3d.setCameraMode('orbit');selectView('3d');
  }catch(e){
   $('renderNotice').hidden=false;$('renderNotice').textContent='3D未能启动，已切换2D：'+e.message;selectView('2d');

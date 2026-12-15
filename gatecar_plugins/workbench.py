@@ -253,7 +253,9 @@ class Workbench:
     features=['vehicles','simulation','collision','calibration','python-import','workspace',
               'hardware','recording','replay-frames','plugin-market','plugin-management','csv']
 
-    def __init__(self,commands,legacy,replays,transport,scope,session,scheduler,updater,distribution,*,port=0):
+    def __init__(self,commands,legacy,replays,transport,scope,session,scheduler,updater,distribution,*,port=0,running_poll_ms=200):
+        if type(running_poll_ms) is not int or not 16 <= running_poll_ms <= 200:
+            raise ValueError('running_poll_ms must be an integer between 16 and 200')
         if any(not callable(getattr(session,name,None)) for name in ('compatibility_read','compatibility_call','maintenance')):
             raise ValueError('application.workbench requires a session with native compatibility capabilities; select a compatible UI/composition')
         if not session.compatibility_read(lambda engine:getattr(engine,'sim',None) is not None):
@@ -266,6 +268,7 @@ class Workbench:
         from threewheel.server import Handler as RetainedHandler,ROOT
         from hardware_link import Telemetry
         self.session,self.scheduler=session,scheduler
+        self._live_snapshot = getattr(session,'latest_engine_snapshot',None) if running_poll_ms < 200 else None
         self.parent_origin=transport.endpoint
         self.closed=False
         self._disposed=False
@@ -310,7 +313,8 @@ class Workbench:
                 if path in pages or path=='/plugins/marketplace.html':
                     source=ROOT/pages[path] if path in pages else root/'gatecar_plugins/web/marketplace.html'
                     html=source.read_text(encoding='utf-8')
-                    html=html.replace('<body>', '<body data-plugin-host-origin='+json.dumps(owner.parent_origin)+'>')
+                    html=html.replace('<body>', '<body data-plugin-host-origin='+json.dumps(owner.parent_origin)
+                                      +f' data-running-poll-ms="{running_poll_ms}">')
                     bridge=(root/'gatecar_plugins/web/workbench-bridge.js').read_text(encoding='utf-8')
                     html=html.replace('</body>','<script>'+bridge+'</script></body>')
                     html=html.replace('</head>','<style>body>header{display:none!important}body{background:#eef2f5}</style></head>')
@@ -362,7 +366,7 @@ class Workbench:
         self.endpoint='http://127.0.0.1:'+str(self.server.server_port)
 
     def state(self):
-        state=self.sim.snapshot()
+        state=self._live_snapshot() if callable(self._live_snapshot) else self.sim.snapshot()
         return {**state,'session_state':self.session.state,'workbench_running':self.session.state=='running' or bool(self._runner and self._runner.is_alive()),
                 'workbench_error':self.error,'workbench_pause_reason':self.pause_reason}
 

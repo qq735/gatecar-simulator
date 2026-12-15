@@ -69,6 +69,52 @@ def test_default_desktop_retains_complete_v121_workbench(tmp_path):
         assert request(endpoint,'/api/log.csv')[0]==200
 
 
+def test_desktop_motion_uses_active_poll_and_interpolates_slow_cycles(tmp_path):
+    playwright=pytest.importorskip('playwright.sync_api')
+    with Application(configuration(tmp_path),ROOT/'examples') as app:
+        with playwright.sync_playwright() as runtime:
+            browser=runtime.chromium.launch(headless=True)
+            try:
+                page=browser.new_page()
+                page.goto(app.kernel.root.get('transport.http').endpoint)
+                page.wait_for_function('window.__gatecarWorkbench?.ready===true',polling=100)
+                frame=page.locator('iframe[data-workbench-page="simulation"]').element_handle().content_frame()
+                # Observe actual scheduled delays, independent of CI rendering speed.
+                frame.evaluate("""() => {
+                    const timer=window.setTimeout.bind(window);
+                    window.pollDelays=[];
+                    window.setTimeout=(callback,delay,...args)=>{
+                        if(callback.name==='pollHostedState') pollDelays.push(delay);
+                        return timer(callback,delay,...args);
+                    };
+                }""")
+                frame.locator('#run').click()
+                frame.wait_for_function('pollDelays.filter(ms=>ms<=40).length>=3',polling=50)
+                session=app.kernel.root.get('simulation.session')
+                packet=session.latest_engine_snapshot()
+                packet['state']['time_s']=-1
+                assert session.latest_engine_snapshot()['state']['time_s']>=0
+                frame.locator('#pause').click()
+                frame.evaluate('window.pollDelays=[]')
+                frame.wait_for_function('pollDelays.includes(200)',polling=100)
+                # Confirmed positions arrive 40 ms apart but simulation advances only
+                # 20 ms. The delayed display must move between them, then stop.
+                positions=frame.evaluate("""async () => {
+                    const {ThreeView}=await import('./view3d.js');
+                    const view=Object.create(ThreeView.prototype);
+                    view.bufferByArrival=true;
+                    view.renderTimeS=0;
+                    view.poseSamples=[0,1,2].map(i=>({t:i*.02,x:i,arrivalMs:i*40,
+                        y:0,yaw:0,left:0,right:0,speed:0,fan:0}));
+                    const positions=[];
+                    view._applyPose=pose=>positions.push(pose.x);
+                    for(const now of [100,140,340]) view._renderBufferedPose(now);
+                    return positions;
+                }""")
+                assert positions==pytest.approx([.5,1.5,2])
+            finally:browser.close()
+
+
 def test_default_desktop_exposes_both_vehicles_and_full_feature_navigation(tmp_path):
     playwright=pytest.importorskip('playwright.sync_api')
     with Application(configuration(tmp_path),ROOT/'examples') as app:

@@ -128,7 +128,8 @@ function rampHeight(f, x, y) {
 }
 
 export class ThreeView {
-  constructor(container) {
+  constructor(container, {bufferByArrival = false} = {}) {
+    this.bufferByArrival = bufferByArrival;
     if (!container) throw new Error('缺少3D视图容器。');
     this.container = container;
     this.disposed = false;
@@ -511,7 +512,22 @@ export class ThreeView {
     // Advance the display clock only as far as confirmed simulation state.
     // With no new packet (pause or a slow request), it settles at the last safe
     // pose instead of predicting through an obstacle or a stop.
-    const desired = Math.min(latest.t, latest.t + Math.max(0, now - latest.arrivalMs) / 1000 - INTERPOLATION_DELAY_S);
+    let desired = latest.t + Math.max(0, now - latest.arrivalMs) / 1000 - INTERPOLATION_DELAY_S;
+    if (this.bufferByArrival && samples.length > 1) {
+      // The desktop driver can run slower than wall time. Interpolate between
+      // confirmed packet arrivals instead of assuming one simulated second
+      // passes per real second. Never blend across a long pause.
+      const target = now - INTERPOLATION_DELAY_S * 1000;
+      const index = samples.findIndex(sample => sample.arrivalMs >= target);
+      if (index < 0) desired = latest.t;
+      else if (index === 0) desired = samples[0].t;
+      else {
+        const a = samples[index - 1], b = samples[index];
+        const start = Math.max(a.arrivalMs, b.arrivalMs - 2 * INTERPOLATION_DELAY_S * 1000);
+        const part = THREE.MathUtils.clamp((target - start) / Math.max(1, b.arrivalMs - start), 0, 1);
+        desired = THREE.MathUtils.lerp(a.t, b.t, part);
+      }
+    }
     this.renderTimeS = Math.min(latest.t, Math.max(this.renderTimeS, desired, samples[0].t));
     while (samples.length > 2 && samples[1].t < this.renderTimeS) samples.shift();
     let a = samples[0], b = samples.at(-1);

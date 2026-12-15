@@ -72,7 +72,8 @@ def plugins(names, parameters, base_dir, scope):
         return Workbench(ctx.require('application.commands'),ctx.require('legacy.host'),
             ctx.require('storage.replays'),ctx.require('transport.http'),scope,
             ctx.require('simulation.session'),ctx.require('simulation.scheduler'),
-            ctx.require('application.updates'),ctx.require('distribution.market'),port=p.get('port',0))
+            ctx.require('application.updates'),ctx.require('distribution.market'),port=p.get('port',0),
+            running_poll_ms=p.get('running_poll_ms',200))
     def legacy(ctx,p):
         from .legacy_service import LegacyService
         return LegacyService(data_path(p.get('root','$DATA/plugin-profile'))/'plugins')

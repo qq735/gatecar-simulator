@@ -307,6 +307,16 @@ class Session:
                     except Exception as stop_error: self.cleanup_errors.append(str(stop_error))
                 raise
 
+    def latest_engine_snapshot(self):
+        """Read the last complete cycle without blocking a running driver."""
+        # Each publication replaces the whole detached packet. A reader can
+        # copy its reference while the driver prepares the next packet.
+        if self.state == 'running':
+            published = self._last_snapshot
+            if published is not None:
+                return deepcopy(published)
+        return self.snapshot()['engine']
+
     def snapshot(self):
         with self._lock:
             self._open()

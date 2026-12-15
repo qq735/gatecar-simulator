@@ -47,6 +47,9 @@
     "transport.http": {
       "port": 0
     },
+    "application.workbench": {
+      "running_poll_ms": 40
+    },
     "host.desktop": {
       "title": "GateCar"
     }
