@@ -32,6 +32,8 @@ python desktop.py
 | builtins | 显式选中的官方基础服务插件 |
 | parameters | 按官方插件 ID 设置参数 |
 
+桌面组合在 `parameters` 中将 `application.workbench` 的 `running_poll_ms` 设为 `40`。这个整数参数指定仿真页运行时读取车辆状态的目标间隔，单位为毫秒，可设为 16 至 200。省略时沿用 200 毫秒。低于 200 时，3D 视图按数据到达时间插值，暂停后恢复低频刷新。此参数不改变 `session.dt_s` 或物理计算结果。
+
 路径以配置目录为基准。官方持久数据路径采用 `$DATA/`，解析到 app_paths.BUILD_ROOT，支持 GATECAR_DATA_HOME 和桌面 --data-dir；冻结 EXE 不向临时解包目录写项目数据。
 
 `session.services` 可选择：
