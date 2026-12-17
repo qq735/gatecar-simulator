@@ -1,6 +1,7 @@
 """HTTP adapter for plugin routes; no simulator imports or native-app routing."""
 import json,re,secrets,shutil,sys,threading,time,urllib.parse,zipfile
 from pathlib import Path
+from .plugin_progress import HEADER, stage
 from .plugin_assistant import AI_PREFIX, inspect as assistant_inspect
 from .scenario_plugins import API_PREFIX, MAX_DATA_BYTES, MAX_PLUGIN_BYTES, SCHEMA, normalize_import
 from .plugin_extensions import inventory
@@ -38,6 +39,9 @@ class PluginRequest:
     def do_GET(self):
         try:
             path=urllib.parse.urlsplit(self.path).path
+            if path == AI_PREFIX + '/progress':
+                if not self.plugin_request_allowed():return self.json(dict(error='插件接口仅限本机访问'),403)
+                return self.json(self.server.transfers.snapshot(self.headers.get(HEADER)))
             if path=='/api/plugin-updates':return self.json(self.server.updater.status())
             if path=='/api/plugin-updates/file':
                 ready=self.server.updater.file()
@@ -245,6 +249,7 @@ class PluginRequest:
                     if not isinstance(command,dict):raise ValueError('插件命令不可用')
                     return self.json(command['callback'](self.session(),data.get('args')))
             if market_request:
+                stage('index')
                 if size > 16384 or self.headers.get_content_type() != 'application/json' or not isinstance(data,dict):
                     raise ValueError('插件市场只接收小型 JSON 请求')
                 return self.market_action(self.path.removeprefix(MARKET_API+'/'), data)
@@ -346,6 +351,7 @@ class PluginRequest:
         try:
             # All large copies happen here, while other simulation requests run.
             with self.server.plugins.prepare(item) as package:
+                stage('commit')
                 with self.server.lock:
                     if self.server.closed:raise RuntimeError('插件运行时已关闭')
                     if self.server.closed:raise RuntimeError('插件运行时已关闭，安装已取消')
@@ -388,7 +394,7 @@ class PluginRequest:
             with temporary_directory(prefix='gatecar-upload-') as temporary:
                 source = Path(temporary) / 'plugin.zip'
                 with source.open('wb') as output:
-                    copy_stream(self.rfile,output,maximum=MAX_ARCHIVE_BYTES,expected=size)
+                    copy_stream(self.rfile,output,maximum=MAX_ARCHIVE_BYTES,expected=size,progress=stage('upload',size))
                 item = normalize_import(source)
             return self.confirmation(dict(id=item['id'],name=item['name'],kind=item['kind']),item)
         finally:

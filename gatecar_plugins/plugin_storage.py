@@ -50,7 +50,7 @@ def check_limit(value, maximum, label):
         raise ValueError(f'{label}超过本机配置上限（{maximum}）')
 
 
-def copy_stream(source, destination, *, maximum=0, expected=None):
+def copy_stream(source, destination, *, maximum=0, expected=None, progress=None):
     """Copy in chunks; an HTTP body must end at its declared Content-Length."""
     total = 0
     while expected is None or total < expected:
@@ -63,10 +63,12 @@ def copy_stream(source, destination, *, maximum=0, expected=None):
         total += len(chunk)
         check_limit(total, maximum, '插件数据大小')
         destination.write(chunk)
+        if progress is not None:
+            progress(len(chunk))
     return total
 
 
-def copy_directory(source, target, *, maximum=0, entries=0):
+def copy_directory(source, target, *, maximum=0, entries=0, progress=None):
     """Snapshot regular files only; never traverse links or Windows junctions."""
     source, target = Path(source).resolve(), Path(target).resolve()
     if target == source or source in target.parents:
@@ -89,7 +91,7 @@ def copy_directory(source, target, *, maximum=0, entries=0):
             count += 1
             check_limit(count, entries, '插件文件数量')
             with path.open('rb') as reader, (destination / name).open('wb') as writer:
-                total += copy_stream(reader, writer,
+                total += copy_stream(reader, writer, progress=progress,
                                      maximum=max(1, maximum - total) if maximum else 0)
             check_limit(total, maximum, '插件解压后大小')
     return total
