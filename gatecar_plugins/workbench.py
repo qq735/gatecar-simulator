@@ -16,6 +16,7 @@ from types import SimpleNamespace
 from urllib.parse import urlsplit
 
 from .runtime import PluginRuntime
+from .plugin_progress import Transfers
 from .scenario_plugins import PluginLibrary,TRACK_FORMAT,FORMATS
 from .plugin_market import MarketSettings
 from .transport import _LoopbackHTTPServer,write_chunks
@@ -224,6 +225,7 @@ class WorkbenchRuntime(PluginRuntime):
         self.updater=updater
         self.formats={TRACK_FORMAT:dict(FORMATS[TRACK_FORMAT])}
         self._plugin_formats={}
+        self.transfers=Transfers()
         self.assistant_reviews={};self.cleanup_pending={}
         self.install_slots=threading.BoundedSemaphore(2)
         self.closed=False

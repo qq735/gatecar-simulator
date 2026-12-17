@@ -16,6 +16,7 @@ from zipfile import BadZipFile, ZipFile
 from zlib import error as CompressionError
 
 from . import plugin_host as host_contract
+from .plugin_progress import stage
 from .map_schema import SPECS, validate_map
 from .plugin_storage import (MAX_ARCHIVE_BYTES, MAX_ARCHIVE_ENTRIES, MAX_EXTRACTED_BYTES,
                             MAX_INSTALLED, check_limit, copy_directory, copy_stream,
@@ -277,6 +278,7 @@ def _extract(raw, target):
             entries = archive.infolist()
             if MAX_ARCHIVE_ENTRIES and len(entries) > MAX_ARCHIVE_ENTRIES:
                 raise ValueError('插件包内的文件太多')
+            progress = stage('extract', sum(e.file_size for e in entries if not e.is_dir()))
             total = 0
             for entry in entries:
                 parts = _safe_parts(entry.filename)
@@ -290,7 +292,7 @@ def _extract(raw, target):
                 destination = target.joinpath(*parts)
                 destination.parent.mkdir(parents=True, exist_ok=True)
                 with archive.open(entry) as source, open(destination, 'wb') as output:
-                    copy_stream(source, output, expected=entry.file_size)
+                    copy_stream(source, output, expected=entry.file_size, progress=progress)
     except (BadZipFile, NotImplementedError, RuntimeError, OSError, CompressionError) as exc:
         raise ValueError('无法读取插件 ZIP，请重新下载完整的包') from exc
 
@@ -360,6 +362,7 @@ def _parse_declaration(data):
 
 
 def _normalize_root(root):
+    stage('verify')
     declaration = _declaration_path(root)
     track_path = _track_path(root)
     # An explicit package manifest owns its nested example/resource files.
@@ -432,7 +435,8 @@ def normalize_import(path):
         temporary = tempfile.TemporaryDirectory(prefix='gatecar-local-plugin-')
         try:
             root = Path(temporary.name)
-            copy_directory(source, root, maximum=MAX_EXTRACTED_BYTES, entries=MAX_ARCHIVE_ENTRIES)
+            copy_directory(source, root, maximum=MAX_EXTRACTED_BYTES, entries=MAX_ARCHIVE_ENTRIES,
+                           progress=stage('local'))
             record = _normalize_root(root)
             if record.get('kind') == 'code':
                 return _CodePackage(record, directory=_declaration_path(root).parent, temporary=temporary)
@@ -579,7 +583,9 @@ class PluginLibrary:
             with tempfile.TemporaryDirectory(prefix='gatecar-install-', dir=self.plugin_root.parent,
                                              ignore_cleanup_errors=True) as temporary:
                 directory = Path(temporary) / 'package'
-                copy_directory(item.directory, directory,
+                # Only count the private, already inspected snapshot.
+                size = sum(p.stat().st_size for p in Path(item.directory).rglob('*') if p.is_file())
+                copy_directory(item.directory, directory, progress=stage('install', size),
                                maximum=MAX_EXTRACTED_BYTES, entries=MAX_ARCHIVE_ENTRIES)
                 # Validate the actual staged copy that is going to be renamed.
                 record = _code_record(_read_declaration(directory / CODE_MANIFEST), directory)

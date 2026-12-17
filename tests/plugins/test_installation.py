@@ -85,6 +85,50 @@ def upload(server, path):
         connection.close()
 
 
+def test_upload_progress_is_live_isolated_and_cleared(running, tmp_path):
+    data = package(tmp_path / 'progress.zip', megabytes=3).read_bytes()
+    key = '9' * 32
+    header = 'X-GateCar-Transfer'
+
+    def progress(token):
+        with contextmanager_connection() as client:
+            client.request('GET', ASSISTANT + '/progress', headers={header: token})
+            response = client.getresponse()
+            assert response.status == 200
+            return json.loads(response.read())
+
+    @contextmanager
+    def contextmanager_connection():
+        client = http.client.HTTPConnection('127.0.0.1', running.server_port, timeout=6)
+        try:
+            yield client
+        finally:
+            client.close()
+
+    with contextmanager_connection() as sending:
+        sending.putrequest('POST', ASSISTANT + '/upload')
+        sending.putheader('Content-Type', 'application/zip')
+        sending.putheader('Content-Length', str(len(data)))
+        sending.putheader(header, key)
+        sending.endheaders()
+        split = 1024 * 1024
+        sending.send(data[:split])
+        deadline = time.monotonic() + 3
+        while time.monotonic() < deadline:
+            snapshot = progress(key)
+            if snapshot.get('loaded') == split:
+                break
+            time.sleep(.02)
+        assert snapshot == dict(stage='upload', loaded=split, total=len(data))
+        assert progress('8' * 32) == {}
+        sending.send(data[split:])
+        response = sending.getresponse()
+        assert response.status == 200
+        review = json.loads(response.read())
+    assert progress(key) == {}
+    assert call(running, ASSISTANT + '/discard', {'confirmation':review['confirmation']})[0] == 200
+
+
 def test_large_zip_upload_installs_without_old_32mb_cap(running, tmp_path):
     path = package(tmp_path / 'large.zip', megabytes=33)
     assert path.stat().st_size > 32 * 1048576

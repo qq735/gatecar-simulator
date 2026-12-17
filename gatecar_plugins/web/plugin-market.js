@@ -12,14 +12,93 @@ let installing=false;
 const categories=['场地与比赛','车辆与控制','传感器','编辑与分析','界面与外观','外部工具'];
 const types = {map: '地图插件', track: '白道插件', code: '代码插件'};
 
+const stages = {
+  index: '正在检查插件索引', connect: '正在连接 GitHub', download: '正在下载插件包',
+  upload: '正在上传本地 ZIP', local: '正在读取本机插件', extract: '正在解压并检查文件',
+  verify: '正在验证插件清单', install: '正在安装插件', commit: '正在保存安装记录'
+};
+const tracked = new Map([
+  [market+'/updates','index'], [market+'/inspect','index'], [market+'/reinstall','connect'],
+  [assistant+'/inspect','connect'], [assistant+'/local','local'], [assistant+'/confirm','install']
+]);
+const transferHeader = 'X-GateCar-Transfer';
+let activeTransfer = false;
+
+function sizeLabel(bytes) {
+  if (bytes < 1024) return bytes+' B';
+  if (bytes < 1048576) return (bytes/1024).toFixed(1)+' KiB';
+  return (bytes/1048576).toFixed(1)+' MiB';
+}
+
+async function withProgress(initial, task) {
+  if (activeTransfer) throw Error('上一个插件包仍在处理，请稍后重试。');
+  const key = Array.from(crypto.getRandomValues(new Uint8Array(16)), n=>n.toString(16).padStart(2,'0')).join('');
+  const panel = $('packageProgress'), bar = $('packageBar');
+  const started = performance.now();
+  const controller = new AbortController();
+  let timer, current = initial, loaded = 0, total = null;
+  function paint(stage, done = 0, expected = null) {
+    if (controller.signal.aborted) return;
+    // XHR and the server may report different portions of the same upload.
+    if (stage === 'upload' && (current !== 'upload' || done < loaded)) return;
+    current = stage;
+    loaded = done;
+    total = expected;
+    $('packageStage').textContent = stages[stage];
+    let count = loaded ? sizeLabel(loaded) : '';
+    if (total > 0) {
+      const percent = Math.min(100, Math.floor(loaded / total * 100));
+      bar.value = percent;
+      count = sizeLabel(loaded)+' / '+sizeLabel(total)+' · '+percent+'%';
+    } else {
+      bar.removeAttribute('value');
+    }
+    $('packageCount').textContent = count;
+  }
+  function clock() {
+    $('packageTime').textContent = '已用 '+Math.floor((performance.now()-started)/1000)+' 秒';
+  }
+  async function poll() {
+    try {
+      const response = await fetch(assistant+'/progress', {
+        headers:{[transferHeader]:key}, cache:'no-store', signal:controller.signal
+      });
+      if (response.ok) {
+        const data = await response.json();
+        if (data.stage) paint(data.stage, data.loaded, data.total);
+      }
+    } catch { /* The POST remains authoritative even if telemetry is interrupted. */ }
+    if (!controller.signal.aborted) timer=setTimeout(poll, current==='download'?400:130);
+  }
+  activeTransfer = true;
+  paint(initial);
+  clock();
+  panel.hidden = false;
+  const interval = setInterval(clock, 500);
+  timer=setTimeout(poll, 70);
+  try {
+    return await task(key, paint);
+  } finally {
+    controller.abort();
+    clearTimeout(timer);
+    clearInterval(interval);
+    panel.hidden = true;
+    activeTransfer = false;
+  }
+}
+
 async function request(path, body) {
-  const options = body === undefined ? {} : {
-    method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)
+  const send = async key => {
+    const options = body === undefined ? {} : {
+      method: 'POST', headers: {'Content-Type':'application/json'}, body:JSON.stringify(body)
+    };
+    if (key) options.headers[transferHeader] = key;
+    const response = await fetch(path, options);
+    const result = await response.json();
+    if (!response.ok) throw Error(result.error || response.statusText);
+    return result;
   };
-  const response = await fetch(path, options);
-  const result = await response.json();
-  if (!response.ok) throw Error(result.error || response.statusText);
-  return result;
+  return tracked.has(path) ? withProgress(tracked.get(path), send) : send();
 }
 
 async function run(task) {
@@ -78,13 +157,13 @@ async function confirmInstall(result) {
   if (await decision !== 'install') {
     await request(assistant + '/discard', {confirmation: result.confirmation});
     $('marketStatus').textContent='已取消安装。';
-    return;
+    return false;
   }
-  $('marketStatus').textContent='正在安装插件…';
   await request(assistant + '/confirm', {confirmation: result.confirmation});
   changes.postMessage('changed');
   navigateTo('installed');
   $('marketStatus').textContent = '插件安装完成。';
+  return true;
 }
 
 async function inspectAndInstall(task) {
@@ -94,7 +173,6 @@ async function inspectAndInstall(task) {
   buttons.forEach(button=>button.disabled=true);
   try {
     await run(async()=>{
-      $('marketStatus').textContent='正在检查插件…';
       await confirmInstall(await task());
     });
   } finally {
@@ -103,17 +181,15 @@ async function inspectAndInstall(task) {
   }
 }
 
-function uploadPackage(file) {
+function uploadPackage(file, key, paint) {
   return new Promise((resolve,reject)=>{
     const upload=new XMLHttpRequest();
     upload.open('POST',assistant+'/upload');
     upload.setRequestHeader('Content-Type','application/zip');
-    upload.upload.onprogress=event=>{
-      $('marketStatus').textContent=event.lengthComputable
-        ? `正在上传插件 ${Math.round(event.loaded/event.total*100)}%…`
-        : '正在上传插件…';
-    };
-    upload.upload.onload=()=>{$('marketStatus').textContent='上传完成，正在检查插件内容…';};
+    upload.setRequestHeader(transferHeader,key);
+    paint('upload',0,file.size);
+    upload.upload.onprogress=event=>paint('upload',event.loaded,event.lengthComputable?event.total:file.size);
+    upload.upload.onload=()=>paint('extract');
     upload.onload=()=>{
       try {
         const result=JSON.parse(upload.responseText);
@@ -288,7 +364,7 @@ $('githubForm').onsubmit = event => {
 $('localForm').onsubmit=event=>{
   event.preventDefault();
   const file=$('localPackage').files[0];
-  if(file)inspectAndInstall(()=>uploadPackage(file));
+  if(file)inspectAndInstall(()=>withProgress('upload',(key,paint)=>uploadPackage(file,key,paint)));
 };
 $('localPathForm').onsubmit=event=>{
   event.preventDefault();
@@ -304,8 +380,7 @@ $('checkUpdates').onclick=()=>run(async()=>{
       row.append(node('h3',update.name),node('p',update.current+' → '+update.version),
         button('检查更新包',async()=>{
           const checked=await request(market+'/inspect',update);
-          await confirmInstall(checked);
-          row.remove();
+          if (await confirmInstall(checked)) row.remove();
         }));
       $('updateRows').append(row);
     }

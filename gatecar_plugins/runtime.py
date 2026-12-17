@@ -8,6 +8,7 @@ import time
 from urllib.parse import urlsplit
 
 from .http import PluginRequest
+from .plugin_progress import HEADER, Transfers
 from .plugin_extensions import apply as apply_filters
 from .plugin_host import PluginHost
 from .plugin_market import MarketSettings
@@ -34,6 +35,7 @@ class PluginRuntime:
         self.plugins = PluginLibrary(self.data_root/'plugins-v1.json', self.data_root/'plugins')
         self.market = MarketSettings(self.data_root/'market-v1.json')
         self.formats = {TRACK_FORMAT: dict(FORMATS[TRACK_FORMAT])}
+        self.transfers = Transfers()
         self.assistant_reviews = {}
         self.cleanup_pending = {}
         self.install_slots = threading.BoundedSemaphore(2)
@@ -109,7 +111,12 @@ class PluginRuntime:
         with format_scope(self.formats):
             if self.closed:request.json({'error':'插件运行时已关闭'},503)
             elif method == 'GET':request.do_GET()
-            else:request.do_POST()
+            else:
+                with self.transfers.track(handler.headers.get(HEADER)) as accepted:
+                    if accepted:
+                        request.do_POST()
+                    else:
+                        request.json({'error':'插件传输标识无效或正在使用'}, 409)
         return True
 
     def has_filter(self, stage):

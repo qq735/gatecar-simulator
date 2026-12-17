@@ -17,6 +17,15 @@
     <button type="button" data-market-target="sources" aria-pressed="false">索引来源</button>
     <button type="button" id="showInstalled" data-market-target="installed" aria-pressed="false">已安装</button>
   </nav>
+  <section class="package-progress" id="packageProgress" hidden aria-label="插件包处理进度">
+    <div>
+      <strong id="packageStage" role="status"></strong>
+      <span id="packageCount"></span>
+      <span id="packageTime"></span>
+    </div>
+    <progress max="100" id="packageBar" aria-labelledby="packageStage" aria-describedby="packageCount packageTime"></progress>
+  </section>
+  <p id="marketStatus" role="status"></p>
   <section id="discover" data-market-section="discover" aria-label="发现插件">
     <div class="market-filters">
       <label>搜索插件<input id="searchPlugins" type="search" placeholder="名称、作者或功能"></label>
@@ -59,7 +68,6 @@
     <div id="updateRows"></div><div id="installedRows"></div>
     <details><summary>插件日志与错误</summary><pre id="pluginLogs"></pre></details>
   </section>
-  <p id="marketStatus" role="status"></p>
   <dialog id="installDialog">
     <form method="dialog">
       <h2>确认安装</h2>

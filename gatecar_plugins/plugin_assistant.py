@@ -5,6 +5,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 from .scenario_plugins import ARCHIVE_FORMAT, MAX_ARCHIVE_BYTES, SCHEMA, TRACK_FORMAT, normalize_import
+from .plugin_progress import stage
 from .plugin_storage import check_limit, copy_stream, temporary_directory
 
 AI_PREFIX = '/api/plugin-assistant/v1'
@@ -43,6 +44,7 @@ def download_plugin(value, commit=None):
         archive_url = archive_url.removesuffix('HEAD') + commit
     request = Request(archive_url, headers={'User-Agent':'GateCar-Simulator'})
     try:
+        stage('connect')
         with temporary_directory(prefix='gatecar-download-') as temporary:
             package = Path(temporary) / 'plugin.zip'
             with opener.open(request, timeout=60) as response, package.open('wb') as output:
@@ -52,7 +54,8 @@ def download_plugin(value, commit=None):
                     if expected < 0:
                         raise ValueError('插件下载大小无效')
                     check_limit(expected, MAX_ARCHIVE_BYTES, '插件 ZIP 大小')
-                copy_stream(response, output, maximum=MAX_ARCHIVE_BYTES, expected=expected)
+                copy_stream(response, output, maximum=MAX_ARCHIVE_BYTES, expected=expected,
+                            progress=stage('download', expected))
             return normalize_import(package)
     except HTTPError as exc:
         code = exc.code
