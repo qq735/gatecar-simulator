@@ -189,7 +189,8 @@ function uploadPackage(file, key, paint) {
     upload.setRequestHeader(transferHeader,key);
     paint('upload',0,file.size);
     upload.upload.onprogress=event=>paint('upload',event.loaded,event.lengthComputable?event.total:file.size);
-    upload.upload.onload=()=>paint('extract');
+    // A late upload event must never reset a server-reported extraction percentage.
+    upload.upload.onload=()=>paint('upload',file.size,file.size);
     upload.onload=()=>{
       try {
         const result=JSON.parse(upload.responseText);
