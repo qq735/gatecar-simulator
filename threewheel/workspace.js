@@ -37,6 +37,24 @@ export function createWorkspace(loadTemplate, run, {colorExample = false} = {}) 
   const logPanel = get('compileLog');
   const output = get('compileOutput');
   const copyLog = get('copyCompileLog');
+  const layout = get('sourceEditor').closest('.editor-layout');
+  const fold = document.createElement('button');
+  fold.type = 'button';
+  fold.setAttribute('aria-controls', 'compileOutput');
+  function setFolded(collapsed) {
+    // Reuse only the space the log occupied, even for a single diagnostic.
+    layout.style.setProperty('--folded-log-height', collapsed ? output.offsetHeight + 'px' : '0px');
+    output.hidden = collapsed;
+    fold.setAttribute('aria-expanded', String(!collapsed));
+    fold.textContent = collapsed ? '展开日志' : '收起日志';
+  }
+  setFolded(false);
+  fold.addEventListener('click', () => {
+    setFolded(!output.hidden);
+    fold.scrollIntoView({block: 'nearest'});
+  });
+  copyLog.after(fold);
+
   const copyStatus = get('copyCompileStatus');
   const fileButtons = ['addFile', 'renameFile', 'deleteFile'].map(get);
   const importButtons = ['importWorkspaceFiles','importWorkspaceFolder','undoWorkspaceImport'].map(get);
@@ -218,6 +236,8 @@ export function createWorkspace(loadTemplate, run, {colorExample = false} = {}) 
 
   function showDiagnostics(message) {
     logText = message || '';
+    setFolded(false);
+    output.scrollTop = 0;
     output.replaceChildren();
     copyStatus.textContent = '';
     logPanel.hidden = !logText;
@@ -254,6 +274,7 @@ export function createWorkspace(loadTemplate, run, {colorExample = false} = {}) 
       if (logText === message) copyStatus.textContent = '已复制';
     } catch {
       if (logText !== message) return;
+      setFolded(false);
       const selection = window.getSelection();
       const range = document.createRange();
       range.selectNodeContents(output);
