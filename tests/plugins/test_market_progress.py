@@ -77,9 +77,14 @@ def test_market_progress_without_enabled_plugins(tmp_path, monkeypatch):
             offer = dict(id=manifest['id'], name=manifest['name'], kind='code', versions=[metadata])
             catalog = dict(schema='gatecar.market.v1', title='验收目录', plugins=[offer])
 
+            tree_requests = []
+
             def update(request, **kwargs):
                 if request.full_url == url:
                     return io.BytesIO(json.dumps(catalog).encode())
+                if request.full_url == 'https://api.github.com/repos/example/test/git/trees/' + metadata['commit'] + '?recursive=1':
+                    tree_requests.append(request.full_url)
+                    raise OSError('Simulate an unavailable tree API')
                 assert request.full_url == 'https://codeload.github.com/example/test/zip/' + metadata['commit']
                 stream = Response(newer.getvalue())
                 stream.headers = {'Content-Length': str(len(newer.getvalue()))}
@@ -94,12 +99,15 @@ def test_market_progress_without_enabled_plugins(tmp_path, monkeypatch):
             expect(market.locator('#packageCount')).to_contain_text('1.0 MiB / 3.0 MiB')
             release.set()
             expect(market.get_by_role('dialog')).to_be_visible()
+            expect(market.locator('#installDetails')).to_contain_text('完整包')
+            assert len(tree_requests) == 1
             market.get_by_role('button', name='取消', exact=True).click()
             expect(check).to_be_enabled()
             expect(bar).to_be_hidden()
-            check.click()
+            market.get_by_role('button', name='完整下载', exact=True).click()
             market.get_by_role('button', name='安装', exact=True).click()
             expect(market.locator('#installedRows')).to_contain_text('1.0.1')
+            assert len(tree_requests) == 1
             expect(check).to_have_count(0)
             expect(bar).to_be_hidden()
             assert not errors, errors
