@@ -13,6 +13,7 @@ const categories=['场地与比赛','车辆与控制','传感器','编辑与分�
 const types = {map: '地图插件', track: '白道插件', code: '代码插件'};
 
 const stages = {
+  deltaIndex: '正在核对更新文件清单', delta: '正在复用本机文件并组装更新包',
   index: '正在检查插件索引', connect: '正在连接 GitHub', download: '正在下载插件包',
   upload: '正在上传本地 ZIP', local: '正在读取本机插件', extract: '正在解压并检查文件',
   verify: '正在验证插件清单', install: '正在安装插件', commit: '正在保存安装记录'
@@ -145,8 +146,13 @@ function navigateTo(section) {
 
 async function confirmInstall(result) {
   const dialog = $('installDialog');
+  const transfer = result.transfer;
+  const summary = transfer?.mode === 'incremental'
+    ? '增量更新 · 下载 '+sizeLabel(transfer.downloaded)+' · 复用 '+sizeLabel(transfer.reused)+'（'+transfer.files+' 个完整文件'+(transfer.partial?'，'+transfer.partial+' 个分段文件':'')+'）'
+    : transfer?.mode === 'full' ? '已使用固定版本的完整包。' : '';
   $('installDetails').textContent = [
     result.name, types[result.kind], result.version, result.github_url, result.source_path, result.commit,
+    summary,
     installedPlugins.has(result.id) ? '将替换已安装版本。更新代码插件后需要重新启用。' : '',
     result.kind === 'code' ? '安装后默认停用。启用时会在本机运行插件代码。' : ''
   ].filter(Boolean).join('\n');
@@ -383,6 +389,10 @@ $('checkUpdates').onclick=()=>run(async()=>{
           const checked=await request(market+'/inspect',update);
           if (await confirmInstall(checked)) row.remove();
         }));
+      if (update.kind === 'code') row.append(button('完整下载',async()=>{
+        const checked=await request(market+'/inspect',{...update,full:true});
+        if (await confirmInstall(checked)) row.remove();
+      }));
       $('updateRows').append(row);
     }
     for(const error of result.errors)$('updateRows').append(node('p',error.url+' '+error.error));

@@ -6,7 +6,9 @@
 
 **配置装配入口**：车型引擎、运行会话、调度、存储、HTTP、桌面、分发、更新及 V2 界面贡献均可选择提供者。`python start.py` 启动浏览器组合，`python desktop.py` 启动桌面组合；默认界面提供两种车型、完整代码工作区、实车调试、发车回放和独立插件市场。无界面运行用 `python start.py --config examples/headless-differential.json`。配置、替换边界和验收见 [应用装配](docs/APP_ASSEMBLY.md)，旧版功能保留清单见 [功能验收](docs/FEATURE_PARITY.md)。
 
-**当前版本：[v1.4.8](https://github.com/qq735/gatecar-simulator/releases/tag/v1.4.8)** · [下载 Windows EXE](https://github.com/qq735/gatecar-simulator/releases/latest/download/GateCar.exe) · [下载跨平台源码包](https://github.com/qq735/gatecar-simulator/releases/latest/download/gatecar-simulator.zip) · [版本说明](docs/RELEASE_NOTES.md)
+**当前版本：[v1.4.9](https://github.com/qq735/gatecar-simulator/releases/tag/v1.4.9)** · [下载 Windows EXE](https://github.com/qq735/gatecar-simulator/releases/latest/download/GateCar.exe) · [下载跨平台源码包](https://github.com/qq735/gatecar-simulator/releases/latest/download/gatecar-simulator.zip) · [版本说明](docs/RELEASE_NOTES.md)
+
+**插件增量更新**　打开「插件管理 → 检查插件更新」，点击「检查更新包」。已有的代码插件会优先复用与目标版本一致的本地文件。确认时可查看下载量与复用量，也可选择「完整下载」。
 
 三轮车「代码工作区」的文件列表、源码和编译日志可以分别滚动。点击「收起日志」可为源码腾出空间，再次编译有警告或错误时，日志会自动展开。
 

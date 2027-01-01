@@ -491,5 +491,13 @@ class PluginRequest:
             if version is None:raise ValueError('索引中找不到该版本')
             if version['commit']!=data.get('commit'):raise ValueError('索引版本已变更，请刷新后重试')
             offer=dict(version,id=entry['id'],kind=entry['kind'],index_url=url)
-        item=inspect_offer(offer)
-        return self.confirmation(dict(offer,name=item['name']),item,offer)
+        installed=None
+        if action=='inspect' and offer['kind']=='code' and not data.get('full'):
+            with self.server.lock:
+                current=self.server.plugins.installed.get(identifier)
+                if current and current.get('kind')=='code':
+                    installed=self.server.plugins.plugin_root/identifier
+        item=inspect_offer(offer,installed)
+        details=dict(offer,name=item['name'])
+        if hasattr(item,'transfer'):details['transfer']=item.transfer
+        return self.confirmation(details,item,offer)

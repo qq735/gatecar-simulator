@@ -11,6 +11,7 @@ from urllib.request import Request
 
 from .paths import BUILD_ROOT
 from .plugin_assistant import download_plugin, github_archive_url, opener
+from .plugin_delta import reconstruct
 from .plugin_host import HOST_VERSION, _version_satisfies
 from .capabilities import validate_requirements
 from .scenario_plugins import IDENTIFIER, normalize_import
@@ -88,10 +89,23 @@ def validate_index(data):
     return dict(title=title.strip(), plugins=list(results.values()))
 
 
-def inspect_offer(offer):
+def inspect_offer(offer, installed=None):
     if not _version_satisfies(HOST_VERSION, offer.get('requires_host', '>=1.0')):
         raise ValueError('该插件版本与当前本体不兼容')
-    item = normalize_import(download_plugin(offer['github_url'], offer['commit']))
+    item = reconstruct(offer, installed)
+    if item is None:
+        item = normalize_import(download_plugin(offer['github_url'], offer['commit']))
+        if installed is not None and hasattr(item, 'directory'):
+            item.transfer = dict(mode='full')
+    try:
+        return _check_offer(offer, item)
+    except BaseException:
+        if hasattr(item, 'close'):
+            item.close()
+        raise
+
+
+def _check_offer(offer, item):
     if item['id'] != offer['id'] or item['kind'] != offer['kind']:
         raise ValueError('安装包的 ID 或类型与市场索引不一致')
     if item['kind'] == 'code':
